@@ -251,8 +251,13 @@ defmodule MishkaAutomation.Knowledge.Eval do
   defp place(numbered, wanted),
     do: Enum.find_value(numbered, fn {hit, place} -> hit?(hit, wanted) && place end)
 
+  # A note whose words another note of its memory keeps for both is found by that one's hit.
   defp hit?(hit, wanted) do
-    Enum.any?(wanted, fn {key, value} -> matches?(hit, to_string(key), value) end)
+    places = [hit | hit["also"] || []]
+
+    Enum.any?(wanted, fn {key, value} ->
+      Enum.any?(places, &matches?(&1, to_string(key), value))
+    end)
   end
 
   defp matches?(_hit, _key, value) when value in [nil, ""], do: false

@@ -73,12 +73,13 @@ defmodule MishkaAutomation.Events do
   | `ai_tool_before_call/0` | `"automation:ai:tool:before_call"` | an agent step's tool call: a plugin refuses it or has a person asked first |
   | `guard_reader/0` | `"automation:guard:reader"` | `MishkaAutomation.Guard.Reader`: a plugin answers in the model's place for a Classify or Extract step that reads words from outside |
   | `lessons_pick/0` | `"automation:lessons:pick"` | `MishkaAutomation.Learning.LessonReach`: the approved lessons an AI step or a coding agent is about to read, before the limit: a plugin drops or reorders them |
+  | `lessons_evidence/0` | `"automation:lessons:evidence"` | `MishkaAutomation.Learning.Repairs`: the repaired checks of one piece of work, before the lesson writer reads them: a plugin drops one or adds its own |
   | `ai_agent_before_end/0` | `"automation:ai:agent:before_end"` | an agent step whose model gave its last answer: a plugin has it look at one more thing first |
   | `budget_held/0` | `"automation:budget:held"` | the budget gate: a budget stopped a call, told once a period |
   | `budget_near/0` | `"automation:budget:near"` | the budget gate: a budget reached its warning line, told once a period |
   | `model_test/0` | `"automation:models:test"` | a provider's "Test it" job (`MishkaAutomation.ModelProvider` `:conform`): the AI plugin runs its conformance test |
   | `model_key_check/0` | `"automation:models:key_check"` | the Provider page's key window (`MishkaAutomation.Settings.ProviderKeys`): the AI plugin checks a typed key with one listing call before it is sealed |
-  | `skills/0` | `"automation:skills"` | `MishkaAutomation.Skills`: an extension ships skills (folders or modules), shown as global, read-only skills |
+  | `skills/0` | `"automation:skills"` | `MishkaAutomation.Skills`: an extension ships skills (folders or modules), shown as global, read-only skills under the category each names |
 
   ## The MCP hub's events
 
@@ -109,6 +110,7 @@ defmodule MishkaAutomation.Events do
   | `knowledge_note_before_save/0` | `"knowledge:note:before_save"` | `MishkaAutomation.Knowledge.BeforeSave`: hold a note for a person or refuse it |
   | `knowledge_sources/0` | `"knowledge:sources"` | `MishkaAutomation.Plugins`: the `:knowledge_sources` kind; a package that must not depend on Automation adds plain maps (`MishkaAutomation.Knowledge.Source`) |
   | `knowledge_parsers/0` | `"knowledge:parsers"` | `MishkaAutomation.Plugins`: the `:knowledge_parsers` kind |
+  | `knowledge_cleaners/0` | `"knowledge:cleaners"` | `MishkaAutomation.Plugins`: the `:knowledge_cleaners` kind |
   | `knowledge_chunkers/0` | `"knowledge:chunkers"` | `MishkaAutomation.Plugins`: the `:knowledge_chunkers` kind |
   | `knowledge_enrichers/0` | `"knowledge:enrichers"` | `MishkaAutomation.Plugins`: the `:knowledge_enrichers` kind |
   | `knowledge_item_before_index/0` | `"knowledge:item:before_index"` | `MishkaAutomation.Knowledge.Index`: change an item's text or skip it with a reason |
@@ -334,6 +336,14 @@ defmodule MishkaAutomation.Events do
   """
   @spec lessons_pick() :: String.t()
   def lessons_pick, do: "automation:lessons:pick"
+
+  @doc """
+  The repaired checks of one piece of work, before the lesson writer reads them: `"automation:lessons:evidence"`, given
+  `%{site_id:, repairs:}`, each a `MishkaAutomation.Learning.Repair` (`MishkaAutomation.Learning.Repairs`). A plugin
+  answers `repairs` with some dropped or its own added; one that raises changes nothing.
+  """
+  @spec lessons_evidence() :: String.t()
+  def lessons_evidence, do: "automation:lessons:evidence"
 
   @doc "The budget gate stopped a call: `%{budget:, site_id:, spent:, share:}`."
   @spec budget_held() :: String.t()
@@ -584,6 +594,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:knowledge_parsers` kind: `"knowledge:parsers"`.)
   @spec knowledge_parsers() :: String.t()
   def knowledge_parsers, do: "knowledge:parsers"
+
+  @doc ~s(The event of the `:knowledge_cleaners` kind: `"knowledge:cleaners"`.)
+  @spec knowledge_cleaners() :: String.t()
+  def knowledge_cleaners, do: "knowledge:cleaners"
 
   @doc ~s(The event of the `:knowledge_chunkers` kind: `"knowledge:chunkers"`.)
   @spec knowledge_chunkers() :: String.t()

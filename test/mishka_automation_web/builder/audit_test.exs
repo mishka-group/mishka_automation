@@ -44,6 +44,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
+  alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.StandIns
@@ -1494,6 +1495,23 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{level: :warning}] = changed |> document() |> Audit.findings(ctx) |> ruled("sandbox")
   end
 
+  test "a step that no longer runs the security checks of a pack is seen before publishing",
+       ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    packed = &put_in(@draft, ["steps", Access.at(0), "checks"], &1)
+    strict = Packs.ref("content", "strict")
+
+    given = %{project_id: ctx.workflow.project_id, draft: packed.([strict])}
+    live = published_workflow!(given, opts)
+    ctx = Map.put(ctx(ctx), :id, live.id)
+    found = &(&1 |> packed.() |> document() |> Audit.findings(ctx) |> ruled("security_checks"))
+
+    assert found.([strict]) == []
+    assert found.([Packs.ref("content", "light")]) == []
+    assert [%{level: :warning, node: "fetch", message: message}] = found.([])
+    assert unmarked(message) == "This step no longer runs the security checks of Content"
+  end
+
   describe "Automation's piece of the Audit" do
     test "a long address breaks inside its row" do
       url = "https://docs.example.test/" <> String.duplicate("a", 200)
@@ -2587,6 +2605,52 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       for rule <- ["answer_durable", "answer_time", "answer_twice"] do
         assert [%{node: "" <> _start, level: :error}] = ruled(found, rule), rule
       end
+    end
+  end
+
+  describe "a start that leads nowhere by a pipe" do
+    @alone [%{"key" => "start", "name" => "Start"} | @draft["groups"]]
+
+    test "is said, and joined to the one group nothing leads to, in one step", ctx do
+      doc = @draft["steps"] |> with_steps(@alone) |> document()
+
+      assert [%{level: :warning, container: "start", fixes: [%{fix: "join"}]} = found] =
+               ruled(Audit.findings(doc, ctx(ctx)), "start_alone")
+
+      assert found.detail =~ "A run begins at Collect all the same"
+
+      assert {:ops, [%{kind: :add_edge, item: %{"from" => "start", "to" => "collect"}}] = ops, _} =
+               Audit.fix("start_alone", "join", [{:container, "start"}], doc, ctx(ctx))
+
+      joined = applied(doc, ops)
+      assert ruled(Audit.findings(joined, ctx(ctx)), "start_alone") == []
+      assert Document.marks(doc, %{}) != Document.marks(joined, %{})
+
+      assert {:error, _fixed_already} =
+               Audit.fix("start_alone", "join", [{:container, "start"}], joined, ctx(ctx))
+    end
+
+    test "leads to the group nothing leads to, also when another was made first", ctx do
+      groups = [hd(@alone) | Enum.reverse(@draft["groups"])]
+      doc = @draft["steps"] |> with_steps(groups) |> document()
+
+      assert [%{detail: detail}] = ruled(Audit.findings(doc, ctx(ctx)), "start_alone")
+      assert detail =~ "only because that group was made first"
+
+      assert {:ops, [%{item: %{"from" => "start", "to" => "collect"}}], _label} =
+               Audit.fix("start_alone", "join", [{:container, "start"}], doc, ctx(ctx))
+    end
+
+    test "is no finding while its group holds a step, a pipe leaves it or nothing is built yet",
+         ctx do
+      piped = [%{"from" => "start", "to" => "collect"} | @draft["pipes"]]
+
+      for doc <- [
+            document(@draft),
+            @draft["steps"] |> with_steps(@alone, piped) |> document(),
+            [] |> with_steps([hd(@alone)], []) |> document()
+          ],
+          do: assert(ruled(Audit.findings(doc, ctx(ctx)), "start_alone") == [])
     end
   end
 end

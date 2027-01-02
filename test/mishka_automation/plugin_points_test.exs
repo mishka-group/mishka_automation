@@ -137,6 +137,8 @@ defmodule MishkaAutomation.PluginPointsTest do
     drafter: {"test/mishka_automation/drafter_test.exs", "plug_in(Events.drafter(), "},
     lessons_pick:
       {"test/mishka_automation/learning/lesson_reach_test.exs", "plug_in(Events.lessons_pick(), "},
+    lessons_evidence:
+      {"test/mishka_automation/learning/writer_test.exs", "plug_in(Events.lessons_evidence(), "},
     wait_reasons: {"test/outside_shop/warehouse_test.exs", "plug_in(:wait_reasons, "},
     eval_subjects: {"test/outside_shop/evals_test.exs", "plug_in(:eval_subjects, "},
     eval_sources: {"test/outside_shop/evals_test.exs", "plug_in(:eval_sources, "},
@@ -242,6 +244,9 @@ defmodule MishkaAutomation.PluginPointsTest do
     knowledge_parsers:
       {"test/mishka_automation/knowledge/index_plugins_test.exs",
        "plug_in(:knowledge_parsers, OrgParsers)"},
+    knowledge_cleaners:
+      {"test/mishka_automation/knowledge/cleaner_test.exs",
+       "plug_in(:knowledge_cleaners, Cleaners)"},
     knowledge_chunkers:
       {"test/mishka_automation/knowledge/index_plugins_test.exs",
        "plug_in(:knowledge_chunkers, ByLines)"},

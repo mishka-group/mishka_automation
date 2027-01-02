@@ -56,7 +56,7 @@ defmodule Mix.Tasks.MishkaAutomation.Skill.ImportTest do
     assert said =~ "scripts/check.sh: script, 3 tokens"
 
     assert [skill] = skills(ctx.site.id)
-    assert {skill.slug, skill.category, skill.live_version} == {"house-style", :engineering, nil}
+    assert {skill.slug, skill.category, skill.live_version} == {"house-style", "engineering", nil}
     assert [%{number: 1, state: :draft, files: files}] = skill.versions
 
     assert Map.new(files, &{&1.path, {&1.kind, &1.tokens, &1.loads}}) == %{
@@ -90,6 +90,43 @@ defmodule Mix.Tasks.MishkaAutomation.Skill.ImportTest do
     assert_received {:mix_shell, :info, [said]}
     assert said =~ "for every site, is live"
     assert {:ok, [%{slug: "house-style"}]} = Skills.live(create_site!().id, ["house-style"])
+  end
+
+  @tag :tmp_dir
+  test "an unknown category asks: it is added, or the skill goes to one that is there", ctx do
+    dir = folder!(ctx)
+    args = [dir, "--site", ctx.site.host, "--category", "Marketing"]
+
+    send(self(), {:mix_shell_input, :prompt, "2\n"})
+    Import.run(args)
+    assert_received {:mix_shell, :prompt, [asked]}
+    assert asked =~ ~s(no category "Marketing") and asked =~ ~s(2\) Put it in "Engineering")
+    assert asked =~ "a) Add it"
+    assert [%{category: "engineering"}] = skills(ctx.site.id)
+
+    send(self(), {:mix_shell_input, :prompt, "a\n"})
+    other = create_site!()
+    Import.run([dir, "--site", other.id, "--category", "Marketing"])
+    assert [%{category: id}] = skills(other.id)
+
+    assert %{name: "Marketing"} =
+             other.id |> Skills.Categories.list() |> Skills.Categories.find(id)
+  end
+
+  @tag :tmp_dir
+  test "with nobody to ask an unknown category is the first one shown, and it says so", ctx do
+    send(self(), {:mix_shell_input, :prompt, :eof})
+    Import.run([folder!(ctx), "--site", ctx.site.host, "--category", "Marketing"])
+    assert_received {:mix_shell, :info, [said]}
+    assert said =~ ~s(no category "Marketing" here. The skill is in "Writing")
+    assert [%{category: "writing"}] = skills(ctx.site.id)
+
+    other = create_site!()
+
+    assert {:ok, %{note: note}} =
+             Import.write_folder(folder!(ctx), other.id, category: "<b>x</b>")
+
+    assert note =~ "Writing"
   end
 
   @tag :tmp_dir

@@ -203,11 +203,11 @@ defmodule MishkaAutomation.Guard.FloorInRunsTest do
       refute_received {:asked, "other.example", _path}
     end
 
-    test "is only written down by a sandbox, where nobody is asked", ctx do
+    test "is only written down by a sandbox, also by a step set to run for real there", ctx do
       check =
         step("check", "health_check", %{"url_from" => "input.url", "max_latency_ms" => 60_000})
 
-      workflow = flow!(ctx, [check])
+      workflow = flow!(ctx, [Map.put(check, "sandbox", %{"mode" => "run"})])
 
       tried = fn words ->
         given = %{
@@ -289,6 +289,13 @@ defmodule MishkaAutomation.Guard.FloorInRunsTest do
       assert reload(ctx, run).state == :succeeded
       assert_received {:sent, "POST"}
       assert_received {:sent, "POST"}
+
+      assert [line] =
+               MishkaAutomation.RunEvent
+               |> Ash.Query.filter(run_id == ^run.id and kind == "card_answered")
+               |> Ash.read!(opts(ctx))
+
+      assert line.message =~ "read the words from outside and let the run go on"
 
       assert [_asks_again] = cards(ctx, start!(ctx, workflow))
     end

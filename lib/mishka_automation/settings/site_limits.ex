@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Questions of one person's agents that wait | `automation.hub.waiting_per_person` | cards | the same |
   | Starts in one workflow | `automation.groups.max_starts` | starts | a workflow as it is published: its triggers, each with its own line |
   | Count time waiting for a person | `automation.runs.count_waiting` | on or off | a run as it starts |
+  | Always ask before mail with words from outside to people of this site | `automation.guard.ask_own_mail` | on or off; off: the workflow's level decides | a step that writes only to people of the site, before it runs (`MishkaAutomation.Guard.Floor`, `own_mail_asks?/1`) |
   | Run Lua scripts | `automation.scripts.enabled` | on or off | a Run a Lua script step as it runs (`MishkaAutomation.Script`) |
   | Longest Lua script | `automation.scripts.max_ms` | seconds, 1 to 10 | a Run a Lua script step as it runs; a step may ask for less |
   | Memory of one Lua script | `automation.scripts.max_mb` | MB, 2 to 64 | a Run a Lua script step as it runs; a step may ask for less |
@@ -46,6 +47,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Candidates the meaning index looks at | `automation.knowledge.ef_search` | candidates, 40 to 1,000 | the meaning arm's HNSW scan (`hnsw.ef_search`, `MishkaAutomation.Knowledge.Retriever.Meaning`) |
   | Keep the Knowledge search log for | `automation.knowledge.search_days` | days, 30 to 730 | the nightly purge of `MishkaAutomation.KnowledgeSearch` |
   | Closest a meaning hit must be | `automation.knowledge.meaning_floor` | percent, 0 to 90 | the meaning arm: a piece less close is not a hit (`MishkaAutomation.Knowledge.Retriever.Meaning`) |
+  | Largest web page to read | `automation.knowledge.page_bytes` | KB, 500 to 5,000 | each page a person, a source or a step reads as HTML (`MishkaAutomation.Html`), once a run |
   | How much exact words count | `automation.knowledge.words_weight` | percent, 0 to 200 | search's fusion (`MishkaAutomation.Knowledge.Search`); three times as much for a question that names something exactly |
   | Letters of lessons a step reads | `automation.learning.letters` | letters, 500 to 20,000 | an AI step before it asks and a coding task as it is made (`MishkaAutomation.Learning.LessonReach`) |
 
@@ -85,6 +87,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   require Logger
 
   alias MishkaAutomation.Engine.CallCap
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Runtime.Setting
@@ -120,6 +123,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @hub_calls_shipped 120
   @hub_messages "automation.hub.messages_per_minute"
   @hub_messages_shipped 1200
+  @own_mail "automation.guard.ask_own_mail"
   @hub_waiting %{
     key: "automation.hub.waiting_per_key",
     person: "automation.hub.waiting_per_person"
@@ -138,6 +142,11 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   @lesson_letters "automation.learning.letters"
   @lesson_letters_shipped 3_000
   @lesson_letters_range 500..20_000
+  @learning_month "automation.learning.month_cap"
+  @learning_month_shipped 2
+  @page_bytes "automation.knowledge.page_bytes"
+  # What a page is fetched with at most (`MishkaAutomation.Knowledge.Source.Link`).
+  @page_bytes_top 5_000_000
 
   defmodule Row do
     @moduledoc """
@@ -197,6 +206,17 @@ defmodule MishkaAutomation.Settings.SiteLimits do
       _unset -> @journal_shipped
     end
   end
+
+  @doc "The settings key of whether mail with words from outside to the site's own people always asks first."
+  @spec own_mail_key() :: String.t()
+  def own_mail_key, do: @own_mail
+
+  @doc """
+  Whether a step that read words from outside and writes only to people of `site_id` asks a person at every
+  level. Off unless the site turned it on: its level decides. No query.
+  """
+  @spec own_mail_asks?(String.t() | nil) :: boolean()
+  def own_mail_asks?(site_id), do: Settings.get(@own_mail, false, site_id) == true
 
   @doc "The settings key of how many days agent receipts are kept."
   @spec receipt_key() :: String.t()
@@ -411,6 +431,30 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@lesson_letters, nil, site_id) do
       set when is_integer(set) -> set |> max(least) |> min(most)
       _unset -> @lesson_letters_shipped
+    end
+  end
+
+  @doc """
+  What writing lessons may spend in a month on `site_id`, in US dollars
+  (`MishkaAutomation.Learning.Writer`): 2 unless set, and 0 switches it off.
+  """
+  @spec learning_month(String.t() | nil) :: Decimal.t()
+  def learning_month(site_id) do
+    case Settings.get(@learning_month, nil, site_id) do
+      dollars when is_integer(dollars) and dollars >= 0 -> Decimal.new(dollars)
+      _unset -> Decimal.new(@learning_month_shipped)
+    end
+  end
+
+  @doc """
+  How many bytes a web page or an uploaded one may have to be read for `site_id` (`MishkaAutomation.Html`): 1 MB unless
+  set, never more than 5 MB. Asked once for a run or a crawl, not for each page.
+  """
+  @spec page_bytes(String.t() | nil) :: pos_integer()
+  def page_bytes(site_id) do
+    case Settings.get(@page_bytes, nil, site_id) do
+      bytes when is_integer(bytes) and bytes > 0 -> min(bytes, @page_bytes_top)
+      _unset -> Html.most_bytes()
     end
   end
 
@@ -785,6 +829,16 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         order: 120
       },
       %Row{
+        name: "own_mail",
+        key: @own_mail,
+        type: :boolean,
+        label:
+          gettext_noop("Always ask before mail with words from outside to people of this site"),
+        note: gettext_noop("off: the level decides; the email says which part came from outside"),
+        default: false,
+        order: 125
+      },
+      %Row{
         name: "scripts_on",
         key: MishkaAutomation.Script.enabled_key(),
         type: :boolean,
@@ -952,6 +1006,37 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: @lesson_letters_range.last,
         default: @lesson_letters_shipped,
         order: 230
+      },
+      %Row{
+        name: "learning_month",
+        key: @learning_month,
+        type: :integer,
+        label: gettext_noop("Writing lessons may spend at most a month"),
+        note:
+          gettext_noop(
+            "what the lesson writer costs, which reads what was refused or repaired; 0 switches it off"
+          ),
+        unit: gettext_noop("USD"),
+        min: 0,
+        max: 1000,
+        default: @learning_month_shipped,
+        order: 235
+      },
+      %Row{
+        name: "page_bytes",
+        key: @page_bytes,
+        type: :integer,
+        label: gettext_noop("Largest web page to read"),
+        note:
+          gettext_noop(
+            "1000 KB is 1 MB; a longer page takes more of the server's work, so raise it only for sites you know"
+          ),
+        unit: gettext_noop("KB"),
+        scale: 1000,
+        min: 500,
+        max: div(@page_bytes_top, 1000),
+        default: div(Html.most_bytes(), 1000),
+        order: 240
       }
     ]
   end

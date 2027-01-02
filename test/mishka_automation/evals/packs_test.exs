@@ -168,13 +168,13 @@ defmodule MishkaAutomation.Evals.PacksTest do
   end
 
   test "a pack that is off opens to nothing and says its name", ctx do
-    pack = make!(ctx, :own, %{key: "content"})
+    pack = make!(ctx, :own, %{key: "cms"})
     assert %{off_reason: "It moves."} = act!(ctx, pack, :switch_off, %{reason: "It moves."})
 
-    assert {[], [name]} = Packs.expand([Packs.ref("content", "light")], ctx.site.id)
-    assert unmarked(name) == "Content"
+    assert {[], [name]} = Packs.expand([Packs.ref("cms", "light")], ctx.site.id)
+    assert unmarked(name) == "CMS records"
     act!(ctx, pack, :switch_on)
-    assert {[_one | _more], []} = Packs.expand([Packs.ref("content", "light")], ctx.site.id)
+    assert {[_one | _more], []} = Packs.expand([Packs.ref("cms", "light")], ctx.site.id)
   end
 
   test "a pack that is gone leaves its line, so the step waits", ctx do

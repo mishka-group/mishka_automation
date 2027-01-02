@@ -4,6 +4,32 @@
 
 - Initial version
 - A press beside the window that asks before a start is removed keeps the start and closes it
+- A decision's card tells a text with HTML in words only when the HTML parser, asked to write what it read, writes the very
+  same text. Any other text is shown as it is written.
+- A text from outside that is no HTML reaches a model as it was typed: `Map<K, V>`, `x <y`, an address in `<...>`, a block of
+  code. Of HTML the parser says what a page shows; where a comment or a tag never ends, one sentence says that the rest is
+  left out, and so does one for a page over a limit. Nothing of it is read by a regular expression any more.
+- The assistant of the workflow editor leaves whole workflows (#446). What a change leaves is judged before it lands: the
+  start is joined to the first group, a new group with no step is left out, and a pipe to a group with no step is refused
+  with a sentence that says what is missing. The same holds for an agent you connect. A new step may leave its group out.
+- A start that no pipe leaves is marked "Starts here" on the step a run begins at, and the Audit says so, with "Join
+  them".
+- A site has its own categories for its skills beside Writing, Engineering and Support (#435).
+  - In New skill and in a new version the category is a searched list. Type a name that is not there and its last row
+    adds it with the skill.
+  - "Manage categories" on the Library's Skills orders, hides, renames and deletes them. A category with skills asks where
+    they go, and moves them in the same step. The three that come with Automation can be hidden, not deleted.
+  - A master's category on All sites is for every site. No site sees what another one added.
+  - A plugin's skill brings the category it names. Before, one with a category of its own was left out.
+  - `mix mishka_automation.skill.import` asks where a skill of an unknown category goes, and does not fail for it.
+  - An agent reads the categories with `automation:skill_category:for_site` and adds one under the rules of writing a skill.
+  - A developer sets how long a name may be and how many a site adds: `config :mishka_automation,
+    MishkaAutomation.Skills.Categories, name_length: 40, most: 30`.
+- People are named by their name in every people picker and filter: two of one name on a site are "Name" and
+  "Name (2)", and a master also reads where another of the name is. The search still finds a person by address.
+- People: the Project box lists the projects a person may see.
+- "Run now" of a paused workflow says before the press that it starts nothing, with "Turn it on" for who may, and the
+  box of a refused save is small and stands apart from the fields, in every form.
 - The menu has **Projects** under People, and the Workflows page has a button to it beside the one People has.
 - A role picked under "Add people" of a project is gone after its drawer was closed with Discard.
 - The Overview says what it counts: today's share is of the runs that ended, as the pulse's is, a spend under a dollar
@@ -39,6 +65,9 @@
     same work, that are slow or costly, and that never fail. Each says why, and what you can do.
   - You can set one check of a pack for your site, a plugin's too: use it from Strict only, or let it only write down what
     it finds. It asks why, keeps it beside the check, and can be taken back. A security check needs a second person.
+  - A pack follows the rule of its checks: a second person agrees, on a card in Decisions, before a pack that holds a
+    security check is switched off or such a check leaves it. The Audit says before publishing when a step no longer runs
+    the security checks of a pack, and what a version changed names the pack.
   - A pack and a check show their last 30 days: how often they were asked, failed first, were repaired in the same run, were
     let pass by a person or gave no answer, and the time and money of it.
   - A finding says in which round its step repaired it, with what the check said in each round. "Make it an example" puts
@@ -63,6 +92,33 @@
   - An agent reads the checks over the MCP hub: `checks.packs`, `checks.findings`, `checks.finding`, `checks.week`,
     `lessons.active` (what a step, a workflow, a repository or a project reads now) and `lessons.read`, in the new group `checks`. With `lessons.propose` it proposes a lesson, which waits for a person. Approving
     a lesson, marking a finding as known and weakening a check stay a person's.
+- A source of Knowledge whose address nobody answers is read again after 10 minutes, then 30, then 60, and then at its next
+  time; its row says when ("could not be read, tries again at 05:20"). Before, it waited for the next night. A robots.txt that
+  could not be read is called that, no longer a site that does not allow it, and a page that answers 503 is not taken as gone.
+- What Knowledge captures is cleaned before it is kept, with no model (#432). Capture has six steps now, the new one is Clean.
+  - Where a site offers its page as Markdown, that is read in place of the page.
+  - Lines of a menu, a banner or a licence, what stands on most pages of a source, and broken and repeated lines are left
+    out. The note's page lists them under "Left out" with the reason, and "Keep this one" brings one back.
+  - A source leaves out error pages, sign-in pages, lists of links and pages with next to no words, and its row says how
+    many and why. Of one you capture yourself the question "Where does it belong?" says so.
+  - A page that looks like a note you may read says so before you place it: keep both, put its text in the other note, or
+    skip it.
+  - A piece of under about 60 letters joins the one beside it, and the same words in two notes of one memory are one piece.
+    A search shows it once and says "Also in" with the other note.
+  - A note says its language and the day its page bears. In a pasted chat message "tomorrow" has its date beside it.
+  - "Clean what is here" in a memory's window does the same for the pages and files it holds already: it says what would
+    change before it starts, keeps each note's text from before as a version, and has Undo.
+  - An extension adds its own cleaner on `"knowledge:cleaners"` (`docs/knowledge-plugins.md`).
+  - A site that runs Automation already needs its migrations: new columns on the notes' versions, items and pieces.
+- Markdown is read by MDEx on every server. Its fast native parser is a dependency of its own now, which
+  `mix mishka_automation.install` adds. **A site that has Automation already adds the line `{:mdex_native, "~> 0.5"}` to its
+  dependencies.** Without it the pure Elixir one reads the same, slower, and the server says so in its log as it starts.
+- A page's nesting, size and attributes are limited by the parser's own limits. Of a link, a file or a crawl's first page over a
+  limit Knowledge says which one ("This page is nested too deeply to be read."), a crawl counts any other as failed, and a
+  check that reads such a text has no result.
+- Settings, Limits has "Largest web page to read": 1000 KB as shipped (1 MB), 500 to 5000, for each site. A page over it says its
+  size, the limit and the setting, with the way there for who may change it.
+- "Every image has alt text" reads an image however its tag is written (`<IMG>` too).
 - A coding agent is told the approved lessons with its task (#422), as AI steps are: those of its step, its workflow, its
   repository, its project and the site. The step "Coding agent" has the switch "Read approved lessons", on as shipped. The
   page of the task lists them, and a retired one is not sent any more.
@@ -71,8 +127,18 @@
   - Settings, Limits has "Letters of lessons a step reads" (3,000 as shipped). The nearest lessons are read first, and the
     step's log names what was left out. Before, the newest twenty were read however long they were.
   - A plugin may drop or reorder the lessons before they are read (`"automation:lessons:pick"`).
-- A page's nesting is limited. Of a link, a file or a crawl's first page over the limit Knowledge says "This page is nested
-  too deeply to be read.", a crawl counts any other as failed, and a check that reads such a text has no result.
+- What was repaired becomes a lesson (#423). When a check of a coding agent's work failed and passed after a fix round, a model
+  reads what was wrong and what mended it, and may write one short lesson. It waits for a person, as every lesson does.
+  - Settings, Models has the job **Lesson writer**. With no model of its own, the one of "Fast and cheap" writes. The night's
+    proposals ask the same job. A site with no model at all is proposed the check's own words the second time.
+  - Settings, Limits has "Writing lessons may spend at most a month": $2 as shipped, and 0 switches it off.
+  - The same mistake again is added to the lesson there is, and nobody is asked twice. After a person dismissed a lesson it
+    takes three more repairs.
+  - A lesson may take the place of another: once it is approved, the old one is retired. Undo brings it back.
+  - The card says when the work had read words from outside the site.
+  - A plugin may leave out a repaired check or add its own before the writer reads it (`"automation:lessons:evidence"`).
+- A lesson that an agent or a workflow writes, rewrites or brings back always waits for a person.
+- Repositories of the same name on two code hosts no longer share their lessons.
 - Automation runs on mishka_cms_core 0.0.11-alpha.5 and mishka_cms_builder 0.0.6-alpha.4. What an admin sees of it:
   - A coding agent follows skills of the Library: pick them in the step "Coding agent", or in "New task" when no
     workflow is picked. Claude Code, Codex and OpenCode get the live version with their task and read its other
@@ -95,6 +161,23 @@
     card shows that address. With the host written in the step and the words in its path or query it runs, and it stays
     with that host: an address that moved to another site fails the step. A tool of an outside server that reads asks when
     it is handed such words, and "Links resolve" opens only links of the site and of the hosts the workflow names.
+  - An email with such words that goes only to people of this site goes by the level, and says which part was written
+    outside. Settings, Limits, has a switch to ask there too. Such words are shown as text, with no live link, on a card, in
+    the bell and in the mail.
+  - A coding task that was handed such words runs in the strict sandbox. An event no extension described counts as from
+    outside.
+  - A connection or a webhook that checks a signature can be trusted by a person who manages it: its words then count as
+    the site's own, and only a step that cannot be taken back still asks. The button is in the connection's "Danger zone"
+    and beside the webhook in Triggers; changing where it leads, or how it is checked, takes the trust away. The Audit
+    names a workflow that starts by one.
+  - A note of Knowledge remembers that its text came from outside: a link, a page of a source, or a run that read such
+    words. A run or an agent that finds it asks as if it had read them itself.
+  - The Guard tab of a step says what words from outside change for it: that it asks at every level, what would let it run
+    alone, or why its level still decides.
+  - "Check a web address" is only written down in the sandbox, as every web request is, unless its step is set to run for
+    real there. The run's log says when a person read the words from outside and let the run go on, and the Audit names the
+    steps that will ask because of such words.
+  - A code block in a text from outside reaches the model as it was written, with its markup.
   - The Audit says when a step gives words from outside to an agent with tools, and when a workflow that runs in memory would
     send them on.
   - Classify and Extract read words from outside by themselves with more care: an answer that does not fit is asked for once

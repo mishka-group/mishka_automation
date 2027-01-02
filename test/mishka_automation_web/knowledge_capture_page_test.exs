@@ -5,14 +5,16 @@
 defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
   @moduledoc """
   Capture on the Knowledge page (#237): a link, a text or a chat message saved from the section,
-  its five steps lit as the job reaches them, the question where it belongs and the toast of each
+  its six steps lit as the job reaches them, the question where it belongs and the toast of each
   answer, the window when a press alone does not say which memory, and Captured today.
   """
   use MishkaAutomation.Test.KnowledgePageCase
 
   import MishkaAutomation.Test.Knowledge,
     only: [
+      capture!: 3,
       decide_share: 4,
+      index!: 1,
       on_provider!: 2,
       reader: 2,
       recording: 1,
@@ -97,7 +99,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     assert Media.extensions().audio == [".mp3", ".m4a", ".wav", ".ogg"]
   end
 
-  test "a master and a site admin capture a link: five steps, then where it belongs", ctx do
+  test "a master and a site admin capture a link: six steps, then where it belongs", ctx do
     serve_page(@page)
 
     for conn <- [ctx.master_conn, ctx.site_admin_conn] do
@@ -122,6 +124,7 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
 
       assert [
                {"fetch", "done"},
+               {"clean", "done"},
                {"summarize", "done"},
                {"tag", "done"},
                {"embed", _words},
@@ -142,6 +145,33 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
       assert has_element?(view, "[data-testid=knowledge-capture-save][data-busy=false]")
       assert has_element?(view, "[data-testid=knowledge-captured-row]", "Saved")
     end
+  end
+
+  test "a page that looks like a kept note says so, and Replace puts its text there", ctx do
+    page = fn last ->
+      rules = for n <- 1..12, into: "", do: "<p>Rule #{n} of the returns desk names a shelf.</p>"
+      "<!DOCTYPE html><h1>Returns</h1>" <> rules <> "<p>#{last}</p>"
+    end
+
+    serve_page(page.("Refunds take 14 days."))
+    first = capture!("link", %{url: "https://docs.example.com/v1/returns"}, ctx.site_admin)
+    {:ok, %{note_id: id}} = Capture.place(first, :personal, ctx.site_admin)
+    index!(ctx.site)
+    serve_page(page.("Refunds take 30 days."))
+    capture!("link", %{url: "https://docs.example.com/v2/returns"}, ctx.site_admin)
+
+    {:ok, view, _html} = open_knowledge(ctx.site_admin_conn)
+    render_async(view)
+    assert has_element?(view, "[data-testid=knowledge-capture-alike] a[href$='#{id}']", "Returns")
+    assert unmarked(render(view)) =~ "% the same. Pick a place below to keep both."
+
+    view |> element("[data-testid=knowledge-capture-replace]") |> render_click()
+
+    assert unmarked(render(view)) =~
+             "The note has the new text. The one before is in its versions."
+
+    refute has_element?(view, "[data-testid=knowledge-capture-ask]")
+    render_async(view)
   end
 
   test "with no model and no embedder the question says so, for a plain text and a private one",
@@ -340,6 +370,28 @@ defmodule MishkaAutomationWeb.KnowledgeCapturePageTest do
     save(view, %{"source" => "link", "url" => "http://elixir-lang.org/blog/"})
     assert unmarked(render(view)) =~ "A link starts with https:// and names a site."
     refute has_element?(view, "[data-testid=knowledge-capture-error]")
+  end
+
+  test "a page over the size leads who may change it to the setting, and others to them", ctx do
+    serve_page(
+      "<!DOCTYPE html><title>Long</title><p>" <> String.duplicate("They take 14 days. ", 80_000)
+    )
+
+    for {conn, there, not_there} <- [
+          {ctx.master_conn, "knowledge-page-size", "knowledge-page-size-ask"},
+          {ctx.site_admin_conn, "knowledge-page-size-ask", "knowledge-page-size"}
+        ] do
+      {:ok, view, _html} = open_knowledge(conn)
+      render_async(view)
+      save(view, %{"source" => "link", "url" => @url})
+      run_captures!()
+      render_async(view)
+
+      error = "[data-testid=knowledge-capture-error]"
+      assert view |> element(error) |> render() |> unmarked() =~ "at most 1 MB is read"
+      assert has_element?(view, "#{error} [data-testid=#{there}]")
+      refute has_element?(view, "#{error} [data-testid=#{not_there}]")
+    end
   end
 
   test "a failed capture leaves the list with Remove, only for the person whose it is", ctx do

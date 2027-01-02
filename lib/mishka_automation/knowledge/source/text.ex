@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Knowledge.Source.Text do
     label: "Pasted text",
     summary: "Keeps a text a person pasted, a paragraph or a whole page.",
     mode: :capture,
-    kind: :article
+    kind: :article,
+    words: :ours,
+    clean: false
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

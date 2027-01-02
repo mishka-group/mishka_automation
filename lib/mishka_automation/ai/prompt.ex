@@ -22,7 +22,7 @@ defmodule MishkaAutomation.AI.Prompt do
       loop or a person sent the step back for, what sent it back follows (`again/3`).
     * `given/1`: what the step was given from Knowledge for this call (`notes.given`,
       `MishkaAutomation.Knowledge.StepNotes`), after the prompt: the lessons, then the notes, each
-      fenced with its title, and a note with where it came from, inside the fence
+      fenced with its title, and a note with where it came from and the day it bears, inside the fence
       (`MishkaAutomation.AI.Fence.blocks/1`), so no note's text is an instruction.
   """
 
@@ -145,7 +145,7 @@ defmodule MishkaAutomation.AI.Prompt do
 
   defp told(sections) do
     gettext(
-      "What this site knows about it. A lesson is what a person said of an earlier answer of this work. Let your answer agree with them where they fit what is asked above, and leave out the ones that do not."
+      "What this site knows about it. A lesson is what people said of earlier answers of this work, or what a check found in them, and a person approved it. Let your answer agree with them where they fit what is asked above, and leave out the ones that do not."
     ) <> "\n\n" <> Fence.blocks(sections)
   end
 
@@ -159,8 +159,17 @@ defmodule MishkaAutomation.AI.Prompt do
   # Where a lesson was kept from is for people: "answers people refused" reads as if the lesson was.
   defp lesson(read), do: [read.title, read.text]
 
-  defp note(%{from: from} = read) when from in [nil, ""], do: [read.title, read.text]
-  defp note(read), do: [read.title, gettext("From:") <> " " <> read.from, read.text]
+  defp note(read) do
+    about =
+      for {label, said} <- [
+            {gettext("From:"), read.from},
+            {gettext("Dated:"), Map.get(read, :date)}
+          ],
+          said not in [nil, ""],
+          do: label <> " " <> said
+
+    [read.title, Enum.join(about, "\n"), read.text]
+  end
 
   @doc """
   `content` with what sent the step back after it (`:sent_back` of its `context`,

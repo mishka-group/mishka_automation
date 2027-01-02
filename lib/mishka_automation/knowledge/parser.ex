@@ -21,9 +21,12 @@ defmodule MishkaAutomation.Knowledge.Parser do
       end
 
   `parse/2` answers `{:ok, %{title:, language:, blocks:}}` or `{:error, sentence}`, the sentence
-  a person reads on the failed item. A parser of recordings adds `seconds:`, how long it was. The
-  options are empty for a text in the index; Capture hands over the file's `media_type`, its `name`,
-  the `site_id` and `who` it is for (`t:MishkaAutomation.AI.OnProvider.who/0`). A block is one of:
+  a person reads on the failed item. A parser of recordings adds `seconds:`, how long it was; one of pages may add `date:`,
+  the day the page says it is of (a `Date`), and `linked:`, the share of its words that stand in a link (0.0 to 1.0). The
+  options hold `most_bytes`, how large a web page its site reads
+  (`MishkaAutomation.Settings.SiteLimits.page_bytes/1`); for a recording Capture hands over the file's
+  `media_type`, its `name`, the `site_id` and `who` it is for (`t:MishkaAutomation.AI.OnProvider.who/0`).
+  A block is one of:
 
     * `%{type: :heading, level: 1..6, text: text}`;
     * `%{type: :paragraph, text: text}`;
@@ -60,7 +63,9 @@ defmodule MishkaAutomation.Knowledge.Parser do
           required(:title) => String.t() | nil,
           required(:language) => String.t() | nil,
           required(:blocks) => [block()],
-          optional(:seconds) => pos_integer() | nil
+          optional(:seconds) => pos_integer() | nil,
+          optional(:date) => Date.t() | nil,
+          optional(:linked) => float()
         }
 
   @dropped [:mishka_cms, :automation_knowledge, :plugin, :dropped]
@@ -183,7 +188,9 @@ defmodule MishkaAutomation.Knowledge.Parser do
            title: text_or_nil(parsed[:title]),
            language: text_or_nil(parsed[:language]),
            blocks: blocks(blocks, parser),
-           seconds: parsed[:seconds]
+           seconds: parsed[:seconds],
+           date: date(parsed[:date]),
+           linked: parsed[:linked] || 0.0
          }}
 
       {:error, sentence} when is_binary(sentence) ->
@@ -282,6 +289,9 @@ defmodule MishkaAutomation.Knowledge.Parser do
   defp cells?(cells), do: is_list(cells) and Enum.all?(cells, &is_binary/1)
 
   defp blank_or(text, block), do: if(String.trim(text) == "", do: :blank, else: {:ok, block})
+
+  defp date(%Date{} = date), do: date
+  defp date(_none), do: nil
 
   defp text_or_nil(text) when is_binary(text) and text != "", do: text
   defp text_or_nil(_none), do: nil

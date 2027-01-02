@@ -67,6 +67,7 @@ defmodule MishkaAutomation.KnowledgePiece do
     :tokens,
     :overlap,
     :hash,
+    :same,
     :language,
     :search_config,
     :scope,
@@ -133,6 +134,13 @@ defmodule MishkaAutomation.KnowledgePiece do
     custom_indexes do
       index [:item_id, :site_id, :place], all_tenants?: true
       index [:memory_id, :site_id], all_tenants?: true
+      index [:memory_id, :same], all_tenants?: true
+
+      index [:memory_id],
+        where: "also <> '{}'",
+        name: "mishka_automation_knowledge_pieces_also_index",
+        all_tenants?: true
+
       index [:project_id], where: "project_id IS NOT NULL", all_tenants?: true
       index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
       index [:run_id], where: "run_id IS NOT NULL", all_tenants?: true
@@ -189,13 +197,42 @@ defmodule MishkaAutomation.KnowledgePiece do
       accept [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
     end
 
+    update :shared do
+      description "Adds an item to the ones whose text says the same as these pieces, or takes it out: the index job's own, in one update."
+      accept []
+      argument :item_id, :uuid, allow_nil?: false
+      argument :too, :boolean, allow_nil?: false
+
+      change atomic_update(
+               :also,
+               expr(
+                 if ^arg(:too),
+                   do:
+                     fragment(
+                       "array_append(array_remove(?, ?), ?)",
+                       also,
+                       type(^arg(:item_id), :uuid),
+                       type(^arg(:item_id), :uuid)
+                     ),
+                   else: fragment("array_remove(?, ?)", also, type(^arg(:item_id), :uuid))
+               ),
+               cast_atomic?: false
+             )
+    end
+
+    update :alone do
+      description "Forgets the items that say the same as these pieces, once those keep pieces of their own again: in one update."
+      accept []
+      change set_attribute(:also, [])
+    end
+
     destroy :drop do
       description "Deletes pieces that left their item: the index job's and a note's withdraw, in one delete."
     end
   end
 
   policies do
-    policy action([:keep, :move, :restamp, :drop]) do
+    policy action([:keep, :move, :restamp, :shared, :alone, :drop]) do
       forbid_if always()
     end
 
@@ -252,6 +289,21 @@ defmodule MishkaAutomation.KnowledgePiece do
       constraints max_length: 64
 
       description "The SHA-256 of its title, heading path, text and language: what decides whether a new cut keeps it."
+    end
+
+    attribute :same, :string do
+      public? true
+      constraints max_length: 64
+
+      description "The SHA-256 of what it says, its heading path and text, whatever its item's title: the same one is kept once in a memory for everyone who may read it."
+    end
+
+    attribute :also, {:array, :uuid} do
+      allow_nil? false
+      public? true
+      default []
+
+      description "The other items of its memory, for the same readers, whose text says the same: they keep no piece of their own for it."
     end
 
     attribute :language, :string, public?: true, constraints: [max_length: 16]

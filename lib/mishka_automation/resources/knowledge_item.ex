@@ -94,7 +94,8 @@ defmodule MishkaAutomation.KnowledgeItem do
     :owner_id,
     :summary,
     :tags,
-    :language
+    :language,
+    :from_outside
   ]
   @engine [:engine_read, :track, :follow, :withdraw, :restamp, :index, :give_up, :sweep]
   @people [
@@ -273,6 +274,13 @@ defmodule MishkaAutomation.KnowledgeItem do
     update :restamp do
       description "Gives a fresh note's item the note's new memory, scope and ids, its state and pieces kept: a share request's answer, so search follows at once."
       accept [:memory_id, :scope, :project_id, :workflow_id, :run_id, :step_id, :owner_id]
+    end
+
+    update :again do
+      description "Marks a fresh item stale: a piece of another item said the same as it and left, so it keeps its own now."
+      accept []
+      change set_attribute(:state, :stale)
+      change set_attribute(:stale_at, &DateTime.utc_now/0)
     end
 
     update :withdraw do
@@ -502,6 +510,13 @@ defmodule MishkaAutomation.KnowledgeItem do
       constraints max_length: 16
     end
 
+    attribute :from_outside, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "Words of somebody outside the site are in it, as its note says."
+    end
+
     attribute :tags, {:array, :string} do
       allow_nil? false
       public? true
@@ -541,6 +556,12 @@ defmodule MishkaAutomation.KnowledgeItem do
       allow_nil? false
       public? true
       default 0
+    end
+
+    attribute :dated_on, :date do
+      public? true
+
+      description "The day its note's page or message bears, when it has one: a hit says how old its text is."
     end
 
     attribute :stale_at, :utc_datetime_usec, public?: true

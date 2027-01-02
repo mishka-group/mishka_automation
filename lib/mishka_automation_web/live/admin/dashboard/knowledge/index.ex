@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     * With a memory of a linked system picked, the Notes say its pages are searched where they
       are, and Add a note is not offered: such a memory keeps no notes.
     * Capture (#237) saves a link, a text, a file or a chat message through
-      `MishkaAutomation.Knowledge.Capture.start/4`; its five steps light up as the job reaches
+      `MishkaAutomation.Knowledge.Capture.start/4`; its steps light up as the job reaches
       them, and once it asks, a press of This workflow, The project, Only me or The whole site
       places the note (`Capture.place/4`); when the press alone does not say which memory or
       workflow, a window asks (`MishkaAutomation.Knowledge.Page.CapturePlaceForm`). Cancel
@@ -118,7 +118,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, Words}
+  alias MishkaAutomationWeb.Knowledge.{Sections, ShareActions, SourceActions, TidyActions, Words}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.RuntimePreview
@@ -148,6 +148,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     "admin:dashboard:automation:knowledge:memory",
     "admin:api:automation:knowledge:memory"
   ]
+  @settings_area ["admin:dashboard:automation:settings"]
   @write_area [
     "admin:dashboard:automation:knowledge:write",
     "admin:api:automation:knowledge:write"
@@ -168,7 +169,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
       |> assign(drawer_size: AsyncResult.loading())
       |> assign(form_round: 0)
       |> assign(capture: AsyncResult.ok(nil), capture_error: nil, capture_round: 0)
-      |> assign(capture_kept: nil, capture_source: "link")
+      |> assign(capture_kept: nil, capture_source: "link", tidying: nil)
       |> assign(place_defaults: nil, source_drawer: nil, source_editing: nil)
       |> ShareActions.attach()
       |> assign(may: may(user), header_parts: PageParts.all(@page, :header_action, context))
@@ -196,7 +197,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   defp may(user),
     do: %{
       memory?: AccessPermissions.match?(user, %{}, permissions: @memory_area),
-      write?: AccessPermissions.match?(user, %{}, permissions: @write_area)
+      write?: AccessPermissions.match?(user, %{}, permissions: @write_area),
+      settings?: AccessPermissions.match?(user, %{}, permissions: @settings_area)
     }
 
   @doc """
@@ -345,6 +347,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
 
   def handle_async(:capture_progress, {:exit, _reason}, socket), do: {:noreply, socket}
 
+  def handle_async(:knowledge_tidy, {:ok, {:ok, memory, preview}}, socket),
+    do: {:noreply, socket |> assign(tidying: nil) |> TidyActions.ask(memory, preview)}
+
+  def handle_async(:knowledge_tidy, _refused_or_exit, socket) do
+    new_socket =
+      socket
+      |> assign(tidying: nil)
+      |> Toast.push(:warn, gettext("Its notes could not be read. Try again."))
+
+    {:noreply, new_socket}
+  end
+
   defp site_id(socket), do: socket.assigns.current_user.site_id
 
   ## Presses
@@ -443,6 +457,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
   def handle_event("knowledge_run_source", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, SourceActions.run_now(socket, id)}
 
+  def handle_event(
+        "knowledge_clean",
+        %{"id" => id},
+        %{assigns: %{may: %{memory?: true}}} = socket
+      )
+      when is_binary(id),
+      do: {:noreply, TidyActions.read(socket, id)}
+
+  def handle_event("knowledge_do_clean", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, TidyActions.run(socket, id, :clean)}
+
+  def handle_event("knowledge_undo_clean", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, TidyActions.run(socket, id, :undo_clean)}
+
   def handle_event("knowledge_remove_source", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, SourceActions.ask_remove(socket, id)}
 
@@ -511,6 +539,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
     end
   end
 
+  def handle_event("knowledge_capture_replace", %{"id" => id}, socket) do
+    case under_way(socket) do
+      %{id: ^id} = capture -> {:noreply, replace(socket, capture)}
+      _gone -> {:noreply, socket}
+    end
+  end
+
   def handle_event("knowledge_capture_cancel", %{"id" => id}, socket) do
     case under_way(socket) do
       %{id: ^id} = capture -> {:noreply, cancel(socket, capture)}
@@ -551,6 +586,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         |> assign(place_defaults: %{capture_id: capture.id, place: place})
         |> update(:form_round, &(&1 + 1))
         |> Windows.open(@place_window)
+
+      {:error, :answered} ->
+        answered(socket)
+
+      {:error, sentence} ->
+        Toast.push(socket, :warn, sentence)
+    end
+  end
+
+  defp replace(socket, capture) do
+    case Capture.replace(capture, socket.assigns.reader) do
+      {:ok, replaced} ->
+        socket
+        |> answered()
+        |> Toast.push(
+          :info,
+          gettext("The note has the new text. The one before is in its versions."),
+          navigate: Routes.knowledge_note_path(replaced.note_id),
+          link_label: gettext("Open it")
+        )
 
       {:error, :answered} ->
         answered(socket)
@@ -874,6 +929,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         filters: assigns.filters,
         memory_name: memory_name(assigns.kinds),
         memory: memory(assigns.kinds),
+        tidying: assigns.tidying,
         memories_state: assigns.memories_state,
         notes_state: assigns.notes_state,
         may: assigns.may,
@@ -1172,7 +1228,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Index do
         sub={@source_drawer && source_sub(@source_drawer.source)}
         icon="hero-globe-alt"
       >
-        <SourceActions.drawer :if={@source_drawer} drawer={@source_drawer} />
+        <SourceActions.drawer
+          :if={@source_drawer}
+          drawer={@source_drawer}
+          settings?={@may.settings?}
+        />
         <:footer>
           <SourceActions.drawer_actions :if={@source_drawer} drawer={@source_drawer} />
         </:footer>

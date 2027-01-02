@@ -726,8 +726,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   end
 
   # A person of the site, as a picker of people says them.
-  defp person(%{email: email}, ctx),
-    do: "#{MishkaAutomation.People.display(email)} - #{email} - #{ctx.site.name}"
+  defp person(%{email: email}), do: MishkaAutomation.People.display(email)
 
   defp filter_options(view, name) do
     view
@@ -773,9 +772,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     settled(view)
     assert Enum.sort(names(view)) == ["Publish a post", "Restock"]
 
-    assert view |> open_filter("owner") |> filter_options("owner") == [person(ctx.admin, ctx)]
+    assert view |> open_filter("owner") |> filter_options("owner") == [person(ctx.admin)]
 
-    pick_filter(view, "owner", ctx.admin.id, person(ctx.admin, ctx))
+    pick_filter(view, "owner", ctx.admin.id, person(ctx.admin))
     assert_patch(view, @path <> "?owner=#{ctx.admin.id}")
   end
 
@@ -793,7 +792,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert view |> open_filter("project") |> filter_options("project") == ["Content · 0 active"]
 
     assert view |> open_filter("owner") |> filter_options("owner") |> Enum.sort() ==
-             Enum.sort([person(ctx.admin, ctx), person(editor, ctx)])
+             Enum.sort([person(ctx.admin), person(editor)])
   end
 
   test "Owner finds a person by the words of the name the list says", ctx do
@@ -816,8 +815,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
 
     open_filter(view, "owner")
-    assert search.("Lena Fischer") == [person(lena, ctx)]
-    assert search.("fischer@site") == [person(lena, ctx)]
+    assert search.("Lena Fischer") == [person(lena)]
+    assert search.("fischer@site") == [person(lena)]
     assert search.("nobody here") == []
   end
 
@@ -2824,7 +2823,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       assert has_element?(
                view,
-               owner <> " input[name=_search_owner_id][value='Boss - boss@example.com - master']"
+               owner <> " input[name=_search_owner_id][value='Boss']"
              )
 
       for {typed, found} <- [{"mate", mate}, {"chief", chief}] do

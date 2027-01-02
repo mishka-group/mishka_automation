@@ -78,6 +78,7 @@ compiles.
 |---|---|---|---|
 | Source | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | `text`, `link`, `file`, `chat_message`, `crawl`, `feed`, `folder`; linked: none here (the core's `cms.pages`, Blog's `blog.posts` and Document's `document.pages` plug in from their own repositories) |
 | Parser | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
+| Cleaner | `"knowledge:cleaners"` | `MishkaAutomation.Knowledge.Cleaner` | `broken`, `frame_words`, `every_page`, `licence` |
 | Chunker | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure` (default), `fixed` |
 | Enricher | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
 | Embedder | `"knowledge:embedders"` | `MishkaAutomation.Knowledge.Embedder` | `req_llm` |
@@ -179,7 +180,7 @@ A capturing source (built, #237) is a module with `fetch/2` (and `check/1` for i
 same event: `text`, `link`, `file` and `chat_message` are Automation's own. One door,
 `Knowledge.Capture.start/4`, takes a capture from anything that has one (the Knowledge page, a
 bot, later the AI step): it writes a `KnowledgeCapture` row and its job (`:run`, on
-`knowledge_index`) walks the five steps of the board, each written on the row as it is reached
+`knowledge_index`) walks six steps, each written on the row as it is reached
 (`steps`, a list of `%{key, state, said, values}`), so a page follows it by the row's broadcast.
 The note waits in the person's notebook until they say where it belongs: the project or one
 workflow (`KnowledgeNote :place`, only to a project memory they may write), only them, or the
@@ -222,19 +223,23 @@ Its job (`:run`, on `knowledge_capture`, a scheduler every 5 minutes on `automat
 the person who added it: the source module's `entries/2` answers what it found, each with a key
 (its address, its feed id, its file) and a hash of its text, and `Knowledge.Sources` sorts them
 against what the source remembers (`KnowledgeSourceEntry`, one row a key): a new one becomes a
-capture (`KnowledgeCapture :from_source`, the same five steps, placed at once in the source's
+capture (`KnowledgeCapture :from_source`, the same six steps, placed at once in the source's
 memory: a project's at once, a shared one through the note's share request to that very memory),
 a changed one a new version of its note ("The page changed."), the same one nothing,
 and one the site no longer has is marked gone, its note kept. Past the day's cap the rest waits
 and the next run is the next day's start (`[:mishka_cms, :automation_knowledge, :source,
 :capped]`); 20 captures of one source still running snooze it ten minutes (`:snoozed`). A run is
 the capture span with `source_id`. Its captures are not the person's Captured today.
+An address nobody answers (no such host, no connection, no answer in time, a 5xx, `MishkaAutomation.Knowledge.Source.Away`) is
+read again after 10 minutes, then 30, then 60, then at the source's next time; the row says when. A plugin source asks for
+it with `{:away, sentence}`. A page in the middle of a crawl that nobody answers for is not gone.
 A source that fills a personal memory is its owner's alone: its name, its address and what it
 remembers are read by nobody else, a master among them, and counted for nobody else.
 
 A crawl fetches each page through `SafeFetch` (https only, no address inside the network, 5 MB a
 page), reads `robots.txt` per host (RFC 9309: our group or `*`, the longest rule wins,
-`Crawl-delay` up to 10 s; a 4xx allows everything, a 5xx or no answer nothing), waits at least a
+`Crawl-delay` up to 10 s; a 4xx allows everything, with a 5xx or no answer nothing is read and the source says that the
+file could not be read), waits at least a
 second between two pages of a host, honours `noindex`/`nofollow`, stays on its site unless the
 source allows others, and stops at 500 pages or 50 MB; what it leaves out is told by
 `[:mishka_cms, :automation_knowledge, :source, :refused]` (`reason: :robots | :other_site |
@@ -247,8 +252,8 @@ file with another size or time is changed. A plugin source captures by itself by
 
 A parser answers `%{title, language, blocks}`: an ordered list of blocks (`heading` with its
 level, `paragraph`, `list`, `table`, `code`), so the chunker can cut on structure. Built in: plain
-text, Markdown (through `mdex_native`, comrak's CommonMark with GitHub's tables, ADR 0101), HTML
-(through `lazy_html`, with navigation, scripts and styles dropped; a page's nesting is limited, `MishkaAutomation.Html`), CSV (through `nimble_csv`, a
+text, Markdown (through MDEx, CommonMark with GitHub's tables, by its native or its pure Elixir parser,
+`MishkaAutomation.Markdown`, ADR 0101), HTML (through `lazy_html`, with navigation, scripts and styles dropped; a page's size, nesting and attributes are limited, `MishkaAutomation.Html`), CSV (through `nimble_csv`, a
 table block per sheet, the header kept with every group of rows) and PDF (through Poppler's
 `pdftotext` when the server has it; without it the file is kept, the capture says "PDF reading is
 not set up on this server." with what to install, and Settings, Knowledge, "Reading files" shows
@@ -264,6 +269,46 @@ PDF as Off; the install note is in the README). A spreadsheet or another format 
   text: its words are found, its structure is not.
 - **When a parser reads better than before**, nothing has to be indexed again: a note keeps its
   pieces until it changes, and then only the pieces that differ are written and embedded.
+
+### Cleaning (built, #432)
+
+What is captured is read by a model later, so what says nothing is left out before the note is kept (the capture's step Clean),
+in code and with no model. A text a person typed, a chat message and what was said in a recording stay as they are.
+
+- **The clean text first.** A page that its site offers as Markdown is read from there (`Knowledge.Source.Offered`): the site
+  answers it to a request that asks for it, names it in the page's head, or lists it in the `llms.txt` beside the page, as ExDoc's
+  docs do. A crawl reads the pages of that list. The note keeps the address of the page a person opens.
+- **Cleaners** (`Knowledge.Cleaner`, a plugin kind), one after the other until none finds anything more:
+  - `broken`: text that was decoded wrong is set right, a line that stands twice is kept once, empty items go, and the lines of a
+    PDF that were cut in two are joined;
+  - `frame_words`: "Skip to content", "Copy Markdown", cookie, share and subscribe lines, in five languages;
+  - `every_page`: what stands on more than half of a source's pages (four or more) is its frame, whatever it says. It is counted,
+    so it works in every language, and a heading is never frame;
+  - `licence`: a comment or a line that only says who holds the copyright.
+- **Code and tables are never changed.** A cleaner that fails, changes one or gives no reason changes nothing, and the step
+  names it.
+- **Nothing is lost in silence.** The note's version keeps each block that was left out with its reason (`left_out`, at most 300
+  blocks and 100 KB), and the step says how many and why.
+- **Is it worth keeping?** (`Knowledge.Worth`) An error page that answers 200, a sign-in page, a list of links only and a page with
+  next to no words: a source leaves it out and counts it with its reason (`last_run`, `left_out`), and of one a person captures the
+  question "Where does it belong?" says so.
+- **Does it stand here already?** (`Knowledge.Alike`) Of a page a person captures, the notes its words find are compared with it, as
+  far as that person may read them. One that is the same for 70% or more is named, and the person keeps both, puts the new text
+  in the other note as a new version, or skips it.
+- **The same words once in a memory.** A piece has in `same` the hash of its heading path and its own words, without the overlap. A
+  second note of the memory with the same piece and the same readers keeps none of its own: its item's id stands in the first one's `also`. When the
+  first note is edited, moved, old or archived, the others are indexed again and keep the piece themselves. Only notes share,
+  never the records of a linked memory, since each of those has its own readers. A hit names the other notes in `also`, each
+  only for a reader who may read it.
+- **The day it bears.** A version and an item keep `dated_on`: the date a page or a feed's entry bears, the day a chat message was
+  said. Search hands it on with the passage. "Yesterday", "today" and "tomorrow" in a pasted message have their date beside them;
+  a message with code or a link has the day under it instead.
+- **An old memory too.** "Clean what is here" in a memory's window (`Knowledge.Tidy`) says first how many of its captured notes
+  change, why, and shows a few. Then a job does it as that person, with their rights on each note: a note that loses something gets
+  a new version, and all of them are cut into pieces again. "Undo" puts the version before it back for each note nobody changed
+  since. Typed notes and chat messages are not read. Its span is `[:mishka_cms, :automation_knowledge, :tidy]`.
+- **It is still text from outside.** A page may hold words meant for a model. Cleaning does not look for them, and what is captured
+  stays marked as data (ADR 0100).
 
 ### A recording (built, #316)
 
@@ -310,7 +355,8 @@ since that costs. A refused file is not left behind. "Add a note" picks a file o
 
 Default `structure`: cut at headings first, then paragraphs, then sentences, to a target of 300
 tokens with 30 tokens of overlap between neighbours of one section, never above 512, and a table
-or a code block is never cut in the middle of a row or a line. Each piece keeps its heading path
+or a code block is never cut in the middle of a row or a line. A piece under 15 tokens (about 60 letters, "(since 1.15.0)")
+says nothing alone: it joins the one after it under the same heading, or the one before (`least`). Each piece keeps its heading path
 ("Billing > Refunds"), which is put in front of the text that is indexed and embedded, so a piece
 that says "it takes 14 days" is still found by "refund".
 
@@ -345,7 +391,7 @@ with a model or without one, and each says what it did.
 **A captured note and the site's model (built, #312).** When the site has a model for the job
 `fast_cheap` (or `default`), the AI part's enricher (`AI.Enricher.CapturedNote`, added on
 `"knowledge:enrichers"` by `AI.Hooks.KnowledgeEnrichers`, priority 90, so after every other one)
-asks it one question: a summary of at most 600 letters and at most five tags, in the note's own
+asks it one question: a summary of one or two sentences that say what the note answers and at most five tags, in the note's own
 language. Knowledge names no model: with no key, or with that hook stopped, a capture reads as
 before.
 
@@ -1125,8 +1171,20 @@ the note, never an instruction.
 - **The night proposes** (`Learning.Proposals`, 03:00 of the site's own time, looked at hourly by
   `KnowledgeNote :propose_lessons`): what people said was wrong with the answers of one step
   (`Learning.Judged`) in 30 days, two at least, three after a dismissal, becomes one lesson that waits.
-  Its words are one sentence of the `fast_cheap` model, or the newest reason with no model, no answer
+  Its words are one sentence of the lesson writer, or the newest reason with no model, no answer, a used month
   or a reason that looks private. A held-back example of a suite teaches nothing.
+- **What was repaired is read too** (`Learning.Writer`, [ADR 0107](adr/0107-a-repair-becomes-a-lesson-that-waits.md), #423): a
+  check that failed in one round and passed in a later one is read once by the model of the job `lesson_writer`, which answers
+  nothing, a new lesson, the same as one there is, or one that takes the place of another. So far this is asked for coding tasks
+  ([coding.md](coding.md), "What a repair teaches").
+  - **Every lesson waits for a person**, whoever wrote it: the writer, the night, an agent or a run, whatever the memory says.
+  - **What it rests on is kept** (`LessonEvidence`): the answers and the repairs, added to and never changed. `outside` marks
+    work that had read words from outside the site, and a lesson with one such row stays marked (`Learning.Evidence.outside/2`).
+  - **Every question is kept** (`LessonReview`) with what came of it, why, the model and its cost, also when nobody was asked.
+  - **Limits:** 300 letters a lesson, twenty questions a day for one workflow (`config :mishka_automation,
+    MishkaAutomation.Learning.Writer, a_day: 20`) and the site's month, "Writing lessons may spend at most a month"
+    (`automation.learning.month_cap`, $2, 0 switches it off).
+  - `Learning.Writer.line/1` answers the model, what it spent this month and the limit, for a page.
 - **It is tried first** (`Learning.Trial`, the same hourly action): the suite of its workflow runs once with
   the lesson in every step that reads lessons (`"lesson"`, `AI.Evals.Tried`), beside the answers of now,
   and the row says what it found. **This asks the model with no person asking.** A trial costs a run of the

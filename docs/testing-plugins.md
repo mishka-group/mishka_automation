@@ -298,7 +298,10 @@ ended `unsure` on, or on one of its `failures`, when no pipe takes that.
 
 `MishkaAutomation.Test.Obedient` is a model that does whatever it read, for `MishkaAutomation.Test.AI.expect_call/2`.
 
-An event of an extension says it in its description (`words: :outside` on `"automation:trigger_events"`), a signal and a
+An event of an extension says it in its description (`words: :outside` or `words: :ours` on
+`"automation:trigger_events"`). One that hands over no record, names no actor and says nothing counts as from outside, so
+describe yours; `test/mishka_automation/guard/words_in_runs_test.exs` lists the CMS's own and fails for one that nobody
+described. A signal and a
 start of a workflow with `words:` (`MishkaAutomation.API.signal/4`, `start_run/5`), a bridge with `words: :outside`.
 `test/mishka_automation/guard/words_in_runs_test.exs` shows how to prove it: start a run with
 `words: {:outside, "Nina"}` and read `touched` of its step runs.
@@ -612,7 +615,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:wait_reasons"` | `%{modules: [...]}` | `MishkaAutomation.WaitReason` modules, why a workflow's starts and its steps wait: what a step cannot run without, whether the site gives it now, and the words a person reads | `outside_shop/warehouse_test.exs` |
 | `"automation:models"` | `%{modules: [...]}` | `MishkaAutomation.AI.Provider` modules, the kinds of model provider a site may add (the core's: Anthropic, OpenAI, Google, a model on your server, another OpenAI- or Anthropic-compatible address); `Test.AIProviderCase` proves a developer's own | `ai/models_test.exs`, `ai/core_providers_test.exs` |
 | `"automation:model_jobs"` | `%{modules: [...]}` | `MishkaAutomation.AI.Job` modules, the jobs an AI step names instead of a model; a site sets each one's model, effort and fallback | `ai/models_test.exs` |
-| `"automation:skills"` | `%{skills: [...]}` | skills every site reads, each a folder's path on disk, a module whose `skill/0` answers a folder's attributes, or those attributes as a map (`MishkaAutomation.Skills`); one that does not fit is left out with a warning | `skills_test.exs` |
+| `"automation:skills"` | `%{skills: [...]}` | skills every site reads, each a folder's path on disk, a module whose `skill/0` answers a folder's attributes, or those attributes as a map (`MishkaAutomation.Skills`), its `category` a name the Library then lists (`MishkaAutomation.Skills.Categories`); one that does not fit is left out with a warning | `skills_test.exs` |
 | `"automation:ai:conformance"` | `%{modules: [...]}` | `MishkaAutomation.AI.Conformance.Check` modules, the checks of the conformance test a model passes before it takes a job; a provider plugin adds its own | `ai/conformance_test.exs` |
 | `"automation:limits"` | `%{site_id:, groups:, loops:, ceilings:, engine:, runs:, scripts:}` | the same map, values changed | `workflow/group_rules_test.exs` |
 | `"automation:settings:limits"` | `%{site_id:, rows: []}` | rows of the Limits part of Settings | `site_limits_test.exs` |
@@ -629,6 +632,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do; an open one holds the publish and may say why (`detail`), link to where it is done (`action: "go"`, `href`, `verb`) and be pinned on steps in the Audit (`places`) | `workflow_to_do_test.exs` |
 | `"knowledge:note:before_save"` | `%{note:, text:, memory:, writer:, through:, site_id:, hold: false, refuse: nil, reason: nil}` | `hold: true` and a `reason` to keep the note waiting for a person, or a sentence in `refuse` to keep nothing; a plugin that raises or cannot run holds it | `knowledge/before_save_test.exs` |
 | `"knowledge:parsers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Parser` modules; the first that names an item's media type reads it | `knowledge/index_plugins_test.exs` |
+| `"knowledge:cleaners"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Cleaner` modules, run in order over a captured text before it is kept, each leaving out blocks with a reason | `knowledge/cleaner_test.exs` |
 | `"knowledge:chunkers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Chunker` modules; the index settings' `chunker` key picks one | `knowledge/index_plugins_test.exs` |
 | `"knowledge:enrichers"` | `%{modules: [...]}` | `MishkaAutomation.Knowledge.Enricher` modules, run in order after the core's | `knowledge/index_plugins_test.exs` |
 | `"knowledge:item:before_index"` | `%{site_id:, item:, title:, language:, blocks:, skip: nil}` | other `blocks` or `title`, or a reason in `skip` to keep the item out of search; a plugin that raises or cannot run fails the item | `knowledge/index_plugins_test.exs` |
@@ -679,6 +683,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:models:key_check"` | `%{kind:, wire:, base_url:, headers:, key:, checked: nil}` | `checked: :ok` (with `listed?: false` when the address gives no list of its models), `{:refused, sentence}` or `{:error, sentence}` before a typed key or address is saved, `key` nil for an address that has none (the AI folder's own makes one listing call, `MishkaAutomation.AI.Hooks.KeyCheck`); a refusal or an error keeps the Provider page's key window from saving anything, and nothing answering seals the key unchecked. It runs in the page's process; never keep or log `key` | `ai/key_check_test.exs` |
 | `"automation:ai:tool:before_call"` | `%{tool:, arguments:, site_id:, run_id:, step_id:, turn:, actor:, decision: :go}` | the data with `decision: {:refuse, sentence}` to refuse an agent step's tool call (the model is told the sentence) or `decision: :ask` to open a Tool review card first (`MishkaAutomation.AI.StepType.Agent.Tools`); it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
 | `"automation:lessons:pick"` | `%{site_id:, place:, lessons:, limit:}`: the approved lessons of one `place` (`project_id`, `workflow_id`, `step_id`, `repository`), each `%{note_id:, version:, reach:, title:, text:, from:}`, in order, before the limit | the data with `lessons` dropped or reordered; one it adds or rewrites is ignored, and a plugin that raises changes nothing (`MishkaAutomation.Learning.LessonReach`); it runs in the caller's process | `learning/lesson_reach_test.exs` |
+| `"automation:lessons:evidence"` | `%{site_id:, repairs:}`: the repaired checks of one piece of work, each a `MishkaAutomation.Learning.Repair` | the data with some of `repairs` dropped or the plugin's own added, of the same site and project; anything else it adds is left out, ten are read at most, and a plugin that raises changes nothing (`MishkaAutomation.Learning.Repairs`); it runs in a job of its own. `MishkaAutomation.Test.Lessons` makes one for a test | `learning/writer_test.exs` |
 | `"automation:guard:reader"` | `%{schema:, system:, messages:, site_id:, run_id:, step_id:, answer: nil}` | the data with `answer: map`, in the shape of `schema`, to answer in the model's place for a Classify or Extract step that reads words from outside (`MishkaAutomation.Guard.Reader`); it is checked as the model's is, and the model is asked when nothing answers or one raises; it runs in the step's process | `ai/outside_reader_test.exs` |
 | `"automation:ai:agent:before_end"` | `%{text:, turns:, times:, site_id:, run_id:, step_id:, actor:, more: nil}` | the data with `more: sentence` to have an agent step's model read the sentence and go on before the step ends (`MishkaAutomation.AI.StepType.Agent.Turn`), inside the step's caps; `times` counts how often that was so, so end it yourself; one that raises holds nothing; it runs in the step's process | `scenarios/ai_agent_workflow_test.exs` |
 
@@ -1096,7 +1101,7 @@ end
 the project; `note!(nil, actor: person)` keeps a personal note in their notebook.
 
 A saved note waits for its index job; `index!(site)` runs the waiting jobs now, and
-`pieces(note)` and `item(note)` read what they kept. A parser or a chunker is proved with one
+`pieces(note)` and `item(note)` read what they kept. A parser, a cleaner or a chunker is proved with one
 line each, which reads a spread of inputs and checks every answer against its contract:
 
 ```elixir
@@ -1206,6 +1211,7 @@ but a store; `test/mishka_automation/knowledge/sdk_boundary_test.exs` keeps it t
 | `Test.Knowledge` | rows through their own actions (`memory!/2`, `linked_memory!/3`, `note!/2`, `reader/2`), the jobs run now (`index!/1`, `sweep!/1`, `embed!/2`, `capture!/4`, `run_source!/2`), a site on an embedder (`space!/3`, `stub_embedder/3`) or a reranker (`reranker!/3`, `stub_reranker/2`), its model for voice notes (`voice_model!/3`, with `media_file!/3` and `recording/1` for a file of silence), search as a reader (`search/3`, `assert_found/3`, `refute_found/3`, `refute_leaks/2`) | the pages; a real provider's answers |
 | `Test.KnowledgeSourceCase` | a linked source builds against its resource, reads published records as the system and each as its reader (`assert_indexed/3`, `assert_readable/4`, `assert_reach/3`); a capturing one has `fetch/2`, its `check/1` refuses empty input, `assert_captured/3` | that its reach tags are as narrow as its policy: the read as the reader has the last word |
 | `Test.KnowledgeParserCase` | blocks of known shapes or a sentence for any input (empty, long, Arabic, Hebrew, broken bytes), no query, your `samples:` | that blocks follow the file's real structure beyond your samples |
+| `Test.KnowledgeCleanerCase` | each block left out has a reason, no word is lost without one, code and tables stay as they are, twice is once; your `goes` go and your `stays` stay; no query | whether your rule is right for real pages: give it some in `goes` and `stays` |
 | `Test.KnowledgeChunkerCase` | no piece empty, over `max`, dropped or missing a word, on headings, tables, code and Arabic, at two sizes; no query | how well its pieces rank |
 | `Test.KnowledgeEmbedderCase` | it names itself and its models; three texts give three vectors of one size, as a piece and as a question, told on the span; no database | that close texts are close: that is the model's |
 | `Test.KnowledgeRetrieverCase` | every piece it answers is readable by its reader, across two sites and two scopes, at most `limit` | its ranking |

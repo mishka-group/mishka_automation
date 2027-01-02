@@ -49,6 +49,7 @@ defmodule MishkaAutomation.KnowledgeNoteVersion do
     custom_indexes do
       index [:note_id], all_tenants?: true
       index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
+      index [:cleaning_id], where: "cleaning_id IS NOT NULL", all_tenants?: true
     end
   end
 
@@ -85,7 +86,7 @@ defmodule MishkaAutomation.KnowledgeNoteVersion do
 
     create :write do
       description "A note's new version, written only by the note's own add and edit."
-      accept [:number, :text, :summary, :what_changed, :by_id]
+      accept [:number, :text, :summary, :what_changed, :left_out, :dated_on, :cleaning_id, :by_id]
     end
   end
 
@@ -137,6 +138,22 @@ defmodule MishkaAutomation.KnowledgeNoteVersion do
     attribute :what_changed, :string do
       public? true
       constraints max_length: 300
+    end
+
+    attribute :left_out, {:array, :map} do
+      public? true
+
+      description "What the cleaners left out of a captured text (`MishkaAutomation.Knowledge.LeftOut`): each with its `text`, the reason in `why`, the cleaner's key in `by`, in `at` how many blocks stand before its place, and `back` once a person brought it back. None for a text nobody cleaned."
+    end
+
+    attribute :dated_on, :date do
+      public? true
+
+      description "The day the page or the message bears, when it has one. The day it was read is this version's own."
+    end
+
+    attribute :cleaning_id, :uuid do
+      description "Which 'Clean what is here' of its memory wrote this version (`MishkaAutomation.Knowledge.Tidy`), so it can be undone."
     end
 
     create_timestamp :inserted_at, public?: true

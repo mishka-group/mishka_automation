@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       `Workflow :ask_level`), a usage row's day line (`UsageDay :add`, #257).
     * **A skill's versions, files and uses** (#262): written only by the skill's own `create`,
       `new_version`, `go_live`, `go_back` and `discard_draft`, and by the AI step that loads it (`SkillUse :record`); an agent
-      reads `Skill :for_site`.
+      reads `Skill :for_site`, and the categories it may put one in with `SkillCategory :for_site`.
     * **What a call spent** (`Usage :record`, #257): written only by `MishkaAutomation.Spend.record/1`
       for the engine; its policy refuses every person. An agent step's turns (`AgentTurn :save`,
       `:take_back`, #260) are written only by the step, and read on One run's Turns tab (`:read`, `:of_step`).
@@ -174,7 +174,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
       runs (`MemoryAction :control_sites`, `:control_node_cap`), a step type turned on again
       (`StepTypeSwitch :turn_on`), a block on a kind of step lifted (`BlockRule :destroy`),
       a pack of checks switched off or made smaller, and one of its checks made weaker
-      (`CheckPack`, `:set_check`, `:ask_check`, #420), and what a check found marked as
+      (`CheckPack`, `:set_check`, the `:ask_…` ones, #420), and what a check found marked as
       known (`Finding :know`, `:ask_known`, #337): an agent never lets its own work through.
     * `:person`: a connection's secret, which would pass through the agent to be typed
       (`Connection :create`, `:update`), and its removal; a webhook's new secret, handed back once
@@ -289,6 +289,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     KnowledgeSpace,
     KnowledgeVector,
     LedgerExport,
+    LessonEvidence,
+    LessonReview,
     LessonRow,
     LevelChange,
     LogExport,
@@ -311,6 +313,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
     ScriptSitesChange,
     Signal,
     Skill,
+    SkillCategory,
+    SkillCategoryOrder,
     SkillFile,
     SkillUse,
     SkillVersion,
@@ -399,6 +403,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
 
   @over_actions [
     {MishkaAutomation.Library.SkillForm, "Skill :create"},
+    {MishkaAutomation.Library.CategoryMoveForm, "SkillCategory :destroy"},
     {MishkaAutomation.Library.SkillVersionForm, "Skill :new_version"},
     {MishkaAutomation.Decisions.AnswerForm, "Wait :answer"},
     {MishkaAutomation.Decisions.RejectForm, "Wait :answer"},
@@ -903,6 +908,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeMemory, [:provision], "the Site memory, made once by Automation's install"},
           {KnowledgeMemory, [:for_project],
            "a project's memory, made by the project's own create"},
+          {KnowledgeMemory, [:tidying, :tidy, :tidy_failed], @engine},
           {KnowledgeMemory, [:notebook],
            "a person's notebook, made by their first personal note's add"},
           {KnowledgeNote, [:read], @primary},
@@ -996,6 +1002,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {PromptShadow, [:engine_read, :look, :counted, :ended], @engine},
           {PromptShadowAnswer, [:read], @primary},
           {PromptShadowAnswer, [:keep], "a run's comparison, written only by its shadow"},
+          {LessonEvidence, [:read], @primary},
+          {LessonEvidence, [:keep],
+           "what a lesson rests on, written only with it or by its writer"},
+          {LessonReview, [:read], @primary},
+          {LessonReview, [:open, :finish],
+           "what the lesson writer was asked and what came of it, written only by itself"},
           {EvalRun, [:read], @primary},
           {EvalRun, [:everywhere], @every_site},
           {EvalRun, [:begin, :progress, :finish, :finish_apart, :fail, :halt],
@@ -1008,6 +1020,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
            "a site's own skills, without the global ones; an agent reads for_site"},
           {Skill, [:library, :taken],
            "the system's reads of the Library's cards and of a name a new skill takes"},
+          {Skill, [:sort],
+           "the skills of a removed category, moved only by SkillCategory :destroy"},
+          {SkillCategory, [:read],
+           "the categories a site added, without the shipped and the plugins' ones; an agent reads for_site"},
+          {SkillCategoryOrder, [:read],
+           "how a site arranged its categories; SkillCategory :for_site answers them in that order"},
           {SkillVersion, :all, "a skill's version, written only by the skill's own actions"},
           {SkillFile, [:read], @primary},
           {SkillFile, [:live], "the live files an AI step sends, read by the step itself"},
@@ -1061,6 +1079,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :destroy,
        :master_destroy
      ]},
+    {SkillCategory, [:destroy, :master_destroy]},
     {Budget, [:set, :change, :remove]},
     {Bot, [:create, :edit, :resume, :archive, :restore]},
     {MishkaAutomation.Settings.LimitsForm, [:save]},
@@ -1074,8 +1093,12 @@ defmodule MishkaAutomation.Hooks.AgentActions do
      [
        :switch_off,
        :master_switch_off,
+       :ask_switch_off,
+       :master_ask_switch_off,
        :remove_check,
        :master_remove_check,
+       :ask_remove_check,
+       :master_ask_remove_check,
        :set_check,
        :master_set_check,
        :ask_check,
@@ -1084,13 +1107,13 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :master_destroy
      ]},
     {Finding, [:know, :master_know, :ask_known, :master_ask_known]},
-    {Connection, [:create, :update, :destroy]},
+    {Connection, [:create, :update, :destroy, :trust, :untrust]},
     {MishkaAutomation.ModelProvider, [:create, :update]},
     {MishkaAutomation.ModelProviderKey, [:add, :update]},
     {Channel, [:destroy]},
     {ChannelAccount,
      [:connect, :check, :set_up, :next, :back, :listen, :start_over, :resume, :disconnect]},
-    {Trigger, [:new_secret]},
+    {Trigger, [:new_secret, :trust, :untrust]},
     {Project, [:destroy]},
     {KnowledgeMemory, [:destroy]},
     {KnowledgeNote, [:approve, :keep_mine]},
@@ -1117,7 +1140,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :drop_template_try
      ]},
     {Trigger, [:add, :edit, :switch, :remove, :bring_back]},
-    {KnowledgeMemory, [:create, :update]},
+    {KnowledgeMemory, [:create, :update, :clean, :undo_clean]},
     {KnowledgeNote, [:archive]},
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
     {EvalSuite, [:make, :master_make, :configure, :master_configure, :remove, :master_remove]},
@@ -1148,6 +1171,8 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :turn_off,
        :master_turn_off
      ]},
+    {SkillCategory, [:create, :master_create, :rename, :master_rename]},
+    {SkillCategoryOrder, [:save, :master_save]},
     {KnowledgeSource, [:edit, :turn, :run_now, :remove, :bring_back]},
     {Channel, [:create, :update]},
     {ChannelAccount, [:pause]},

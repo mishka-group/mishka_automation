@@ -13,8 +13,10 @@ defmodule MishkaAutomation.Guard.Floor do
   | an agent step with tools | it runs, and reads what whoever asked may read (`MishkaAutomation.Guard.Visitor`); each tool that changes something or reaches outside the site asks a person, at every level |
   | a step that only reads | its level decides, unless those words choose the address it opens, or it hands them to a tool of an outside server: then it asks a person, at every level |
   | a step that changes the site and can be taken back | its level decides |
+  | a step that writes only to the site's own people, whom it names itself | its level decides, unless the site always asks; only staff get it, and it says which words came from outside |
   | a step that reaches outside the site, cannot be taken back or has a risk class | it asks a person, at every level |
   | a step that reads typed answers alone | its level decides: they have no mark |
+  | a step that reads words through a source the site trusts alone | its level decides, unless it cannot be taken back or has a risk class: then it asks a person, at every level |
 
   Where the words go is what counts, not where they came from. An address is the choice of the site's people
   when they gave its host, there or in another step of the workflow (`hosts/3`), or when it is the site's own: words in its path or its query then go to that
@@ -42,43 +44,65 @@ defmodule MishkaAutomation.Guard.Floor do
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Hub.{Rule, Servers}
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.{Helpers, Net}
   alias MishkaAutomation.Trust.Gate
 
   @doc """
-  The marks of `marks` nobody vouched for. So many marks that some may be left out (`MishkaAutomation.Guard.Words.full?/1`)
-  are never vouched for.
+  The marks of `marks` a stranger wrote and nobody vouched for: those of `unvouched/2` that came through no source the
+  site trusts (`MishkaAutomation.Guard.Words.strangers/1`).
 
-      iex> MishkaAutomation.Guard.Floor.unread([%{"door" => "webhook"}], nil)
-      [%{"door" => "webhook"}]
+      iex> MishkaAutomation.Guard.Floor.unread([%{"door" => "webhook", "trusted" => "Shop"}], nil)
+      []
   """
   @spec unread([Words.mark()], [Words.mark()] | nil) :: [Words.mark()]
   def unread(marks, vouched),
+    do: if(Words.full?(marks), do: marks, else: marks |> unvouched(vouched) |> Words.strangers())
+
+  @doc """
+  The marks of `marks` nobody vouched for. So many marks that some may be left out (`MishkaAutomation.Guard.Words.full?/1`)
+  are never vouched for.
+
+      iex> MishkaAutomation.Guard.Floor.unvouched([%{"door" => "webhook", "trusted" => "Shop"}], nil)
+      [%{"door" => "webhook", "trusted" => "Shop"}]
+  """
+  @spec unvouched([Words.mark()], [Words.mark()] | nil) :: [Words.mark()]
+  def unvouched(marks, vouched),
     do: if(Words.full?(marks), do: marks, else: marks -- (vouched || []))
+
+  @doc "The marks of `of_origin/1` that no source the site trusts sent: a stranger's words, which nobody vouched for."
+  @spec strangers(map() | nil) :: [Words.mark()]
+  def strangers(origin), do: origin |> of_origin() |> Words.strangers()
 
   @doc "The marks nobody vouched for of the step a write or a call comes from, by its `origin`."
   @spec of_origin(map() | nil) :: [Words.mark()]
-  def of_origin(%{touched: marks} = origin), do: unread(marks, origin[:vouched])
+  def of_origin(%{touched: marks} = origin), do: unvouched(marks, origin[:vouched])
   def of_origin(_no_marks), do: []
 
   @typedoc """
-  When a step asks a person because of the words it read: `:never`, `:always` (any word of them), or only when
-  they choose its address or are among what it hands another server (`t:MishkaAutomation.StepType.reaches/0`).
+  When a step asks a person because of the words it read: `:never`, `:always` (any word of them), `:permanent` (any
+  word of them, also one through a source the site trusts), or only when they choose its address or are among what it
+  hands another server (`t:MishkaAutomation.StepType.reaches/0`).
   """
-  @type hold :: :never | :always | {:address, String.t()} | {:sends, [String.t()]}
+  @type hold :: :never | :always | :permanent | {:address, String.t()} | {:sends, [String.t()]}
 
   @doc """
   When `step` (as data), of `facts` (`MishkaAutomation.Trust.Gate.of/2`), asks a person because of words from
-  outside. No query.
+  outside on the site `site_id`. No query.
   """
-  @spec hold(map(), Gate.facts()) :: hold()
-  def hold(step, facts) do
-    case holds?(facts) do
-      true -> :always
-      false -> of_reading(StepType.reaches(step))
+  @spec hold(map(), Gate.facts(), String.t() | nil) :: hold()
+  def hold(step, facts, site_id) do
+    case {kind(facts), StepType.reaches(step)} do
+      {"permanent", _whoever} -> :permanent
+      {"outside", :own_people} -> of_own_people(site_id)
+      {"outside", _anyone} -> :always
+      {_stays_here, reaches} -> of_reading(reaches)
     end
   end
+
+  defp of_own_people(site_id),
+    do: if(SiteLimits.own_mail_asks?(site_id), do: :always, else: :never)
 
   defp of_reading({:address, text} = hold) when is_binary(text),
     do: if(Net.host_paths(text) == [], do: :never, else: hold)
@@ -86,11 +110,12 @@ defmodule MishkaAutomation.Guard.Floor do
   defp of_reading({:sends, [_one | _more]} = hold), do: hold
   defp of_reading(_goes_nowhere), do: :never
 
-  defp holds?(%{risk_class: class}) when is_binary(class), do: true
-  defp holds?(facts), do: Gate.kind(facts) in ["outside", "permanent"]
+  # A risk class weighs as much as what cannot be taken back.
+  defp kind(%{risk_class: class}) when is_binary(class), do: "permanent"
+  defp kind(facts), do: Gate.kind(facts)
 
   @doc """
-  The marks nobody vouched for (`unread/2`) that hold a step of `hold`, `[]` when it goes by its level. `at` is what
+  The marks (`unread/2`, and for `:permanent` `unvouched/2`) that hold a step of `hold`, `[]` when it goes by its level. `at` is what
   it reads (`:given`), the marks it `:read`, those `:vouched` for, the `:steps` of its workflow and its `:site_id`. With
   no value to read yet (`given` of `MishkaAutomation.Guard.Ahead`, `:ahead`), an address may go anywhere.
   """
@@ -104,6 +129,7 @@ defmodule MishkaAutomation.Guard.Floor do
         }) :: [Words.mark()]
   def held(:never, _at), do: []
   def held(_hold, %{read: []}), do: []
+  def held(:permanent, at), do: unvouched(at.read, at[:vouched])
   def held(:always, at), do: unread(at.read, at[:vouched])
   def held({:sends, paths}, at), do: paths |> Words.at_paths(at.given) |> unread(at[:vouched])
 
@@ -148,6 +174,17 @@ defmodule MishkaAutomation.Guard.Floor do
     vouched = context[:origin][:vouched]
     text |> Helpers.placeholders() |> Words.at_paths(given) |> unread(vouched) != []
   end
+
+  @doc """
+  The marks nobody vouched for of a step that goes only to the site's own people (`reaches`) and ran with no person
+  looking at it because of them: only staff may get it then. `[]` for any other. `context` is the step's own.
+  """
+  @spec to_staff(StepType.reaches(), map()) :: [Words.mark()]
+  def to_staff(:own_people, context) do
+    if context[:looked], do: [], else: context[:origin] |> of_origin() |> Words.strangers()
+  end
+
+  def to_staff(_reaches, _context), do: []
 
   @doc """
   What the gate does with a step that the marks `held` (`held/2`) hold, where its level alone says `way`: it
@@ -211,11 +248,24 @@ defmodule MishkaAutomation.Guard.Floor do
   @doc "The rules of a call of a run that read words from outside, by its `origin`: see \"What holds\"."
   @spec rules(map() | nil) :: [Rule.t()]
   def rules(origin) do
-    case of_origin(origin) do
-      [] ->
+    marks = of_origin(origin)
+
+    case {marks, Words.strangers(marks)} do
+      {[], _none} ->
         []
 
-      _marks ->
+      {_trusted, []} ->
+        [
+          %Rule{
+            tool: "*",
+            cap: :ask,
+            risks: [:permanent],
+            source: :outside,
+            line: gettext_noop("The run read words from outside the site.")
+          }
+        ]
+
+      _strangers ->
         [
           %Rule{
             tool: "*",

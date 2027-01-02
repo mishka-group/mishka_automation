@@ -75,7 +75,7 @@ defmodule MishkaAutomation.MixProject do
           ],
           "Knowledge SDK": [
             MishkaAutomation.Knowledge,
-            ~r/^MishkaAutomation\.Knowledge\.(Source|Parser|Chunker|Enricher|Embedder|Retriever|Reranker|System|Question|Reader|Tokens|Capture|Eval)$/,
+            ~r/^MishkaAutomation\.Knowledge\.(Source|Parser|Cleaner|Chunker|Enricher|Embedder|Retriever|Reranker|System|Question|Reader|Tokens|Capture|Eval)$/,
             MishkaAutomation.Knowledge.Chunker.Settings,
             MishkaAutomation.Knowledge.System.Filter,
             MishkaAutomation.Knowledge.Eval.Case,
@@ -200,7 +200,9 @@ defmodule MishkaAutomation.MixProject do
       {:req, "~> 0.7.5"},
       {:telemetry, "~> 1.4"},
       {:lazy_html, "~> 0.1.17"},
-      {:mdex_native, "~> 0.5"},
+      {:mdex, "~> 0.16"},
+      {:mdex_pure, "~> 0.1"},
+      {:mdex_native, "~> 0.5", optional: true},
       {:nimble_csv, "~> 1.3"},
       {:toml, "~> 0.7.0"},
       {:jsv, "~> 0.29.1"},
@@ -210,7 +212,7 @@ defmodule MishkaAutomation.MixProject do
       mishka_dep(:mishka_gervaz, "~> 0.0.18-alpha.1"),
       mishka_dep(:mishka_slug, "~> 0.0.5"),
       mishka_dep(:mishka_cms_builder, "~> 0.0.6-alpha.4", optional: true),
-      {:igniter, "~> 0.9", only: [:dev, :test]},
+      {:igniter, "~> 0.9", optional: true},
       # TODO: drop override after ash_authentication allows bcrypt_elixir ~> 4.0
       {:bcrypt_elixir, "~> 4.0", override: true},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},

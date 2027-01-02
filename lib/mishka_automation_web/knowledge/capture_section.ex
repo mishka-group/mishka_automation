@@ -6,8 +6,8 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   @moduledoc """
   Capture, the Knowledge page's section beside Find by meaning (#237, design board Knowledge):
   what the person has, a link, a pasted text, a file or a chat message, in one gervaz form
-  (`MishkaAutomation.Knowledge.Page.CaptureForm`), the five steps of their capture as it goes
-  (Fetch or Read, Summarize, Tag, Embed, Ask where it belongs), the question where it belongs
+  (`MishkaAutomation.Knowledge.Page.CaptureForm`), the six steps of their capture as it goes
+  (Fetch or Read, Clean, Summarize, Tag, Embed, Ask where it belongs), the question where it belongs
   once it asks, "Captured today" (`MishkaAutomation.KnowledgeCapture`'s
   `:knowledge_captured_today`, `MishkaAutomationWeb.Templates.KnowledgeCapturedToday`), and
   "Sources that capture by themselves" (`MishkaAutomation.KnowledgeSource`'s `:knowledge_sources`,
@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Html
   alias MishkaAutomation.Knowledge.{Capture, Share}
   alias MishkaAutomation.Knowledge.Page.CaptureForm
   alias MishkaAutomationWeb.Knowledge.Words
@@ -51,7 +52,33 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   @sub "text-[12.5px] font-medium leading-[1.5] text-[#6f6d68]"
   @lbl "text-[10.5px] font-bold uppercase tracking-[0.06em] text-[#8a877f]"
 
-  @doc "The section: the form, its five steps, the question where it belongs and Captured today."
+  attr(:sentence, :string, default: nil)
+  attr(:may?, :boolean, required: true)
+
+  @doc """
+  What to do where `sentence` says that a page is over the size its site reads
+  (`MishkaAutomation.Html.over?/1`): the way to the setting for who may change it, else whom to ask. Nothing for
+  another sentence.
+  """
+  def page_size(assigns) do
+    ~H"""
+    <%= if Html.over?(@sentence) do %>
+      <.link
+        :if={@may?}
+        navigate={MishkaAutomationWeb.Routes.settings_path("limits")}
+        class="font-bold text-[#4f4bcc] underline"
+        data-testid="knowledge-page-size"
+      >
+        {gettext("Open the limits")}
+      </.link>
+      <span :if={!@may?} data-testid="knowledge-page-size-ask">
+        {gettext("Ask someone who may change Automation's settings.")}
+      </span>
+    <% end %>
+    """
+  end
+
+  @doc "The section: the form, its six steps, the question where it belongs and Captured today."
   def capture(assigns) do
     capture = under_way(assigns.context[:capture])
 
@@ -102,6 +129,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
         data-testid="knowledge-capture-error"
       >
         {@error}
+        <.page_size sentence={@error} may?={@context.may.settings?} />
       </div>
 
       <div
@@ -195,6 +223,54 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
             {Capture.told(@under_way, progress(@under_way))}
           </span>
           {ask_line(@under_way, @context.actor)}
+        </div>
+        <div
+          :if={doubt = Capture.doubt(@under_way)}
+          class="mt-1.5 text-[12px] font-bold text-[#7a5200]"
+          data-testid="knowledge-capture-doubt"
+        >
+          {gettext("This looks like {$reason}. Keep it all the same, or press Cancel.", reason: doubt)}
+        </div>
+        <div :if={Capture.left_out?(@under_way)} class="mt-1.5 text-[12px] font-medium">
+          <.link
+            navigate={MishkaAutomationWeb.Routes.knowledge_note_path(@under_way.note_id)}
+            class="font-bold text-[#4f4bcc] hover:underline"
+            data-testid="knowledge-capture-see"
+          >
+            {gettext("See what was left out")}
+          </.link>
+        </div>
+        <div
+          :if={alike = Capture.alike(@under_way)}
+          class="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-[10px] border border-[#e4e2f7] bg-[#faf9ff] px-3 py-2"
+          data-testid="knowledge-capture-alike"
+        >
+          <span class="min-w-0 flex-auto text-[12px] font-medium text-[#3a382f] [overflow-wrap:anywhere]">
+            {gettext("Looks like")}
+            <.link
+              navigate={MishkaAutomationWeb.Routes.knowledge_note_path(alike["note_id"])}
+              class="font-bold text-[#4f4bcc] hover:underline"
+            >
+              {alike["title"]}
+            </.link>
+            · {gettext("{$same}% the same. Pick a place below to keep both.", same: alike["same"])}
+          </span>
+          <button
+            :for={
+              {event, testid, label} <- [
+                {"knowledge_capture_replace", "knowledge-capture-replace",
+                 gettext("Replace its text")},
+                {"knowledge_capture_cancel", "knowledge-capture-skip", gettext("Skip this one")}
+              ]
+            }
+            type="button"
+            phx-click={event}
+            phx-value-id={@under_way.id}
+            class="mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[10px] border border-[#c3c1f0] bg-white px-[13px] text-[12px] font-bold text-[#4f4bcc] phx-click-loading:cursor-wait phx-click-loading:opacity-60"
+            data-testid={testid}
+          >
+            {label}
+          </button>
         </div>
         <div class="mt-[9px] flex flex-wrap gap-[7px]">
           <button
@@ -331,7 +407,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   defp under_way(%Phoenix.LiveView.AsyncResult{ok?: true, result: %{} = capture}), do: capture
   defp under_way(_async), do: nil
 
-  # No capture under way: the five steps waiting, the first named by the kind picked in the form
+  # No capture under way: the six steps waiting, the first named by the kind picked in the form
   # (Fetch for a link, Read for the others), which the stylesheet reads from the checked segment.
   defp steps(nil),
     do:
@@ -368,7 +444,7 @@ defmodule MishkaAutomationWeb.Knowledge.CaptureSection do
   defp left(%{state: "waiting"}, _index), do: "bg-[#dcdbf5]"
   defp left(_step, _index), do: "bg-[#1f9d6b]"
 
-  defp right(_step, 4), do: "bg-transparent"
+  defp right(_step, 5), do: "bg-transparent"
   defp right(%{state: "done"}, _index), do: "bg-[#1f9d6b]"
   defp right(_step, _index), do: "bg-[#dcdbf5]"
 

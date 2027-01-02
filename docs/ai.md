@@ -267,7 +267,7 @@ model call, Knowledge's embeds, reranks and recordings among them, is checked be
    call goes; at the line it moves to the job's fallback when the budget (`at_limit: :cheaper`),
    the job
    (`cheaper_at_warning`: on for `default` and `fast_cheap`, off for writing, hardest, the
-   judge, the assistant and `what_changed`) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
+   judge, the assistant, `what_changed` and `lesson_writer`) and the workflow's budget allow it, and the answer says "The cheaper model was used: …
    is at 85%." in `fell_back.said` for the step's log; at the cap, or when this call would pass
    it, `stop` is "Held: … is spent." and nothing reaches the provider. A budget may also hold one
    run: `per_run` dollars (what the run spent, one more query only when a budget sets it, with
@@ -496,7 +496,7 @@ the step added up) and `card`.
   file to read: turns 1 to 3 are kept for the reads, `AI.Skills.turns/1`); a second miss takes `invalid`
   (extract), `unsure` (classify, when allowed) or fails the step.
 - **Words from outside** ([ADR 0100](adr/0100-words-from-outside-lower-rights.md)) reach every step of these as a reader of them sees them
-  (`MishkaAutomation.Guard.Clean`). Extract and Classify then read as `MishkaAutomation.Guard.Reader` says: with no pipe for `invalid`,
+  (`MishkaAutomation.Guard.Clean`, which also says when such a text is HTML and when it stays as it was typed). Extract and Classify then read as `MishkaAutomation.Guard.Reader` says: with no pipe for `invalid`,
   `unsure` or `refused` a person looks at the step, and their typed answers go on with no mark.
 - **A classify step's outcomes** are its labels: `c:MishkaAutomation.StepType.outcomes_of/1`,
   read through `StepType.outcomes/2` by the Definition's edge check, a try's stand-ins, the
@@ -595,6 +595,16 @@ section and write another skill's heading.
   its judge sees none.
 - **Shown**: the Library's cards (`Skills.library/1`, one query for the rows): files, tokens,
   the steps that used it and the share of their runs that loaded it, a draft marked.
+- **Categories** (#435, `Skills.Categories.list/2`, the one list the chips, the forms, the search, the
+  import and the agents read): the shipped three, a site's own rows and a master's for every site
+  (`SkillCategory`), and the ones plugins' skills name. A skill keeps the value (`"writing"`, a row's
+  id, or `"plugin:<name>"`), so a rename touches none. `Skill`'s write takes the value or the name in
+  `category`, or a name to add in `new_category`, in one transaction; an unknown one, another site's
+  among them, is refused with the names there are. `SkillCategoryOrder` holds a scope's order and
+  hidden ones, a site's before the one for every site. `SkillCategory :destroy` locks the row, moves
+  its skills to `move_to` and removes it; a skill saved into it at that moment moves along or is
+  refused. Forms: `Library.CategoryPicker`, `Library.CategoryMoveForm`, the window
+  `MishkaAutomationWeb.Library.CategoryWindow`.
 - **A coding agent's** step picks skills too, and so does "New task": they go with the task
   (`Coding.Tasks.Skills`, `docs/coding.md`, "Its skills"), and its use row is the same (`Skills.Uses`).
 - **One skill's page** (#65, `/automation/library/skills/:slug`, `Skills.Page` its reads,
@@ -1325,6 +1335,13 @@ has it, and needs it; the one of the workflow's own page has it for who wants to
 
 Tests: `change_note_test.exs`, `builder/change_note_test.exs`.
 
+## The lesson writer
+
+The job `lesson_writer` (low effort) writes one short lesson of what people refused or what was repaired
+([knowledge.md](knowledge.md), "Lessons on Checks and learning"). It is a private question, so it has no tool, and its usage
+rows name the job. A job may name another that stands in for it (`stands_in` of `MishkaAutomation.AI.Job`): this one names
+`fast_cheap`, so a site that set it no model is answered by that one's, then by `default`'s (`ModelJob.chain/1`).
+
 ## The assistant of the workflow builder (#323)
 
 A person says what they want about a workflow, and one message changes its draft as that person
@@ -1375,6 +1392,13 @@ A person says what they want about a workflow, and one message changes its draft
   (`Triggers.Events`, "Any way, or one action").
 - **A judgement needs a step that judges** (the skill): a start's "Only when" reads what is true as the
   event comes, so "hide the spam comments" starts on each comment and Classify decides.
+- **What it builds is whole** (`Builder.Whole`, ADR 0108): the draft all ops of one `workflows.apply` leave is judged
+  before any of it lands, for an outside agent too. A start that stands alone is joined to the one group nothing leads
+  to, and a new group with no step is left out; the answer names both under `mended`, and they are part of the same
+  undo step. A pipe to a new group with no step refuses the call. Two groups nothing leads to land as the Audit's
+  `unreached`, since one more pipe mends them, and the start is joined once one is left. `left` names what the person
+  should hear: an outcome that leads nowhere, a step that reads a whole webhook call. Only what the call brought
+  about counts, never a fault the draft had before.
 - **It says when a run waits**: something that starts by itself waits for a person at each step its
   level holds, every time: all of them at level 1, what reaches outside at level 2. The Audit's note `waits_each_time` says so with the way to change it, and an answer
   shows it under "What you do next". The assistant never raises a level.

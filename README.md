@@ -20,6 +20,15 @@ def deps do
 end
 ```
 
+Then `mix mishka_automation.install` adds the line `{:mdex_native, "~> 0.5"}`, the fast parser of Markdown. A site that
+has Automation already adds it by hand; without it the server writes at its start that the pure Elixir one reads. It has a ready-made binary for
+Linux, macOS, FreeBSD and Windows. On any other server leave it out (`--pure`): the pure Elixir parser, which is always there,
+reads the same about six times slower. With both, `:native` or `:pure` picks one:
+
+```elixir
+config :mishka_automation, MishkaAutomation.Markdown, parser: :auto
+```
+
 The guides in `docs/artifacts/guides` show every section of the admin, in reading order.
 
 ## Tools on the server

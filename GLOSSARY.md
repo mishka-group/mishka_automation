@@ -827,6 +827,17 @@ _Avoid_: trusted user, allow list
 A person's "I read it, go on" on a card: the words read so far lower nothing more in that one run.
 _Avoid_: trust, approve (approving a card lets one step run), whitelist
 
+**Trusted source**:
+A connection or a webhook whose words somebody of the site said count as the site's own. Their mark stays and
+names it, and a step that cannot be taken back asks all the same. A webhook can be one only while it checks a
+signature.
+_Avoid_: safe source, allow list, known writer (that is a person outside)
+
+**People of this site**:
+Who signs in to the site and works on it. Words from outside that go only to them go by the level, and the
+message says which part came from outside.
+_Avoid_: internal users, staff list
+
 **Group level**:
 A group's own autonomy level ("Level for this group"), the workflow's or lower; its steps and the
 steps of the groups inside it take the lower of it and the run's level.
@@ -1536,7 +1547,8 @@ changes by itself.
 
 **Set** (of a check):
 What a site made of one check of a pack (`overrides` of `MishkaAutomation.CheckPack`): on from a later profile, or only
-written down, with why, who and when. Of a security check two people set it.
+written down, with why, who and when. Of a security check two people set it, as two
+switch off a pack that holds one.
 _Avoid_: override on screen, exception
 
 **Proofreader**:
@@ -1749,6 +1761,12 @@ enricher asks the site's model for a captured note's summary and tags ("Summary 
 without an answer the note has its first lines ("First lines kept").
 _Avoid_: loader, splitter, extractor
 
+**Cleaner**, **Left out**:
+The plugin kind that takes what says nothing out of a captured text before it is kept (`MishkaAutomation.Knowledge.Cleaner`), and
+what it took, each block with its reason, kept with the note's version so a person can bring it back. "Left out" in UI text, never
+"removed" or "deleted".
+_Avoid_: filter, sanitizer, boilerplate
+
 **Held back (an item)**:
 An item that failed because its text holds a private shape (a key, an email address, a phone
 number) and nobody said it may be found; "Index it anyway" lets it be.
@@ -1854,10 +1872,29 @@ _Avoid_: promotion, publish request, approval (that is a decision card's)
 
 **Lesson**:
 A note of the kind Lesson: a reviewer's reason, kept from a rejected or sent back draft when "Keep
-this as a lesson" was on (`Knowledge.Lesson`). It waits for a person, and until then nobody is given it. An
+this as a lesson" was on (`Knowledge.Lesson`), or one sentence the lesson writer made of what was refused or repaired.
+It waits for a person, and until then nobody is given it. An
 approved one is read by every AI step and coding task in its reach that does not turn lessons off, the nearest first, twenty
 at most and no more letters than the site's limit (`Learning.LessonReach`).
 _Avoid_: feedback, learning, rule, instruction
+
+**Lesson writer**:
+The model job `lesson_writer`, and what asks it (`Learning.Writer`): it reads a repaired check, or what people said at the
+night, and writes one short lesson. It only proposes.
+_Avoid_: teacher, judge (that one says whether an answer is good)
+
+**Repaired check**:
+A check that failed in one round of some work and passed in a later one (`Learning.Repair`).
+_Avoid_: fix (that is the change), finding (that is one thing a check found)
+
+**Evidence (of a lesson)**:
+What a lesson rests on: the answers people refused and the repaired checks (`LessonEvidence`). It is only ever added to, and
+says whether the work had read words from outside the site.
+_Avoid_: source, proof, example
+
+**Review (of the lesson writer)**:
+One question to the lesson writer, or one that was not asked, with what came of it and why (`LessonReview`).
+_Avoid_: check, grading
 
 **Reach (of a lesson)**:
 Where a lesson is read: its step, its workflow, the repository it came from, its project or the whole site. It is the note's
@@ -1891,6 +1928,16 @@ _Avoid_: bot, autonomous agent, assistant
 What a person talks to about a workflow's draft. One message is one run with one agent step, as that
 person, and it changes that draft alone (ADR 0053). What it says it changed is computed.
 _Avoid_: copilot, chatbot, AI agent
+
+**Whole** (of a draft an agent changed):
+The draft all ops of one call leave together (`MishkaAutomation.Builder.Whole`). What has one right answer is
+**mended** and named in the call's answer; what the person should still hear is **left**.
+_Avoid_: repaired, auto-fixed
+
+**Start that stands alone**:
+A start whose group holds no step and no pipe leaves it, while other groups hold steps. A run begins at the first of
+them all the same, marked "Starts here".
+_Avoid_: orphan start, disconnected trigger
 
 **Talk**:
 What was asked of the assistant about one workflow and what it answered
@@ -2048,6 +2095,12 @@ loads) and instructions an AI step or, later, a bot names in its `skills` settin
 files `SKILL.md` points to. A site's own, a global one every site reads, or a plugin's (global and
 read-only). Only `SKILL.md` goes in the stable prefix; another file is read when the model asks.
 _Avoid_: prompt template, macro, recipe, plugin (a plugin may ship skills)
+
+**Category (of a skill)**:
+What the Library's Skills are sorted by: Writing, Engineering and Support, those a site added, a
+master's for every site, and the ones plugins' skills name. It only sorts: who may use a skill and
+what a model reads stay the same. A hidden one is offered to no new skill and keeps those it has.
+_Avoid_: shelf (of step types), tag, group, folder (a skill is one)
 
 **Who may use a skill**:
 Which workflows may start to name it: every one, those of some projects, or its owner's. It is

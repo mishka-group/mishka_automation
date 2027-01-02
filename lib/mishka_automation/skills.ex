@@ -68,20 +68,19 @@ defmodule MishkaAutomation.Skills do
       live or not, in one query;
     * `library/2`: the Library's cards, a page at a time, with the steps that used each and the
       share of their runs that loaded it: one query for the counts, one for the rows (one more a
-      plugin skill).
+      plugin skill) and those of the categories (`MishkaAutomation.Skills.Categories.list/2`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Logger
 
-  alias MishkaAutomation.{Events, Skill, SkillFile, SkillUse}
+  alias MishkaAutomation.{Events, Markdown, Skill, SkillFile, SkillUse}
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.Resources.Preparations.SkillLibrary
-  alias MishkaAutomation.Skills.Folder
+  alias MishkaAutomation.Skills.{Categories, Folder}
   alias MishkaAutomation.Spend.Gate
 
-  @categories ["writing", "engineering", "support"]
   @most_files 20
   @most_bytes 200_000
   @most_lines 500
@@ -106,10 +105,6 @@ defmodule MishkaAutomation.Skills do
           ]
         }
 
-  @doc "The categories a skill may have, for the Library's filter (Writing, Engineering, Support)."
-  @spec categories() :: [String.t()]
-  def categories, do: @categories
-
   @doc "The limits of one folder: files, bytes in all and lines of `SKILL.md`."
   @spec limits() :: %{files: pos_integer(), bytes: pos_integer(), lines: pos_integer()}
   def limits, do: %{files: @most_files, bytes: @most_bytes, lines: @most_lines}
@@ -128,25 +123,27 @@ defmodule MishkaAutomation.Skills do
   def parse(text) when is_binary(text) do
     with true <- String.valid?(text) || {:error, gettext("SKILL.md is not UTF-8 text.")},
          {:ok, front, body} <- split(text),
-         :ok <- small_front(front),
-         {:ok, yaml} <- yaml(front),
+         {:ok, yaml} <- settings(front),
          {:ok, front} <- front(yaml) do
       {:ok, %{name: front.name, description: front.description, instructions: body}}
     end
   end
 
+  @doc "The settings that the YAML of a front matter names, read only while it is small: 4 KB, and 16 lists and maps inside each other."
+  @spec settings(String.t()) :: {:ok, map()} | {:error, String.t()}
+  def settings(front) do
+    with :ok <- small_front(front), do: yaml(front)
+  end
+
   defp split(text) do
-    case String.split(text, ~r/\r?\n/) do
-      ["---" | lines] ->
-        case Enum.split_while(lines, &(&1 != "---")) do
-          {_front, []} ->
-            {:error, gettext("The front matter of SKILL.md has no closing line \"---\".")}
+    case {Markdown.front(text), text} do
+      {{:ok, front, body}, _text} ->
+        {:ok, front, String.trim(body)}
 
-          {front, ["---" | body]} ->
-            {:ok, Enum.join(front, "\n"), body |> Enum.join("\n") |> String.trim()}
-        end
+      {:none, "---" <> <<line_end, _rest::binary>>} when line_end in ~c"\r\n" ->
+        {:error, gettext("The front matter of SKILL.md has no closing line \"---\".")}
 
-      _no_front ->
+      {:none, _no_front} ->
         {:error,
          gettext(
            "SKILL.md starts with its front matter: a line ---, its name and description, a line ---."
@@ -848,15 +845,16 @@ defmodule MishkaAutomation.Skills do
 
   @doc """
   The Library's skill cards of `site_id` (nil: every site's, for a master on All sites): the
-  site's and the global rows by name, then the plugins' skills. Two queries, and one more a plugin
-  skill shown. `opts`:
+  site's and the global rows by name, then the plugins' skills. Two queries, those of the categories
+  (`MishkaAutomation.Skills.Categories.list/2`), and one more a plugin skill shown. `opts`:
 
     * `:q`, words the name, the title, the description, the category or the site's name holds;
-    * `:category`, one of `categories/0`;
+    * `:category`, the value of one of the site's categories; any other finds them all;
     * `:page` (1 at first) of `:per` cards (all of them when not given).
 
   It answers the page's `cards`, how many the words and the category find (`found`), the words
-  alone (`hits`), how many there are (`all`) and how many each category has (`categories`).
+  alone (`hits`), how many there are (`all`) and the site's `categories` in their order, each with
+  how many it has (`count`).
 
   A card is `%{id:, site_id:, site:, title:, cat:, files:, tokens:, call_tokens:, when:, pct:,
   where:, steps:, bots:, tone:, off?:, draft?:, source:}`. `tokens` is the size of all its files,
@@ -869,17 +867,25 @@ defmodule MishkaAutomation.Skills do
           found: non_neg_integer(),
           hits: non_neg_integer(),
           all: non_neg_integer(),
-          categories: %{String.t() => non_neg_integer()}
+          categories: [map()]
         }
   def library(site_id, opts \\ []) do
-    {q, category} = {opts[:q], opts[:category]}
     folders = plugins()
-    counted = counted(site_id, folders, q, category)
-    named = Enum.filter(counted.folders, &folder_hit?(&1, q))
+    list = Categories.list(site_id, folders)
+    category = opts[:category]
+    category = if Enum.any?(list, &(&1.value == category)), do: category
+    find = %{q: opts[:q], category: category, named: Categories.holding(list, opts[:q])}
+
+    counted =
+      folders
+      |> Enum.map(&%{&1 | category: Categories.value(list, &1.category)})
+      |> counted(site_id, list, find)
+
+    named = Enum.filter(counted.folders, &folder_hit?(&1, find))
     shipped = Enum.filter(named, &(is_nil(category) or &1.category == category))
 
     {skip, take} = window(opts[:page] || 1, opts[:per])
-    rows = rows(site_id, q, category, {skip, take})
+    rows = rows(site_id, find, {skip, take})
     shown = shipped |> Enum.drop(max(skip - counted.found, 0)) |> from_shelf(take, length(rows))
 
     %{
@@ -897,9 +903,9 @@ defmodule MishkaAutomation.Skills do
   defp from_shelf(folders, nil, _rows), do: folders
   defp from_shelf(folders, take, rows), do: Enum.take(folders, take - rows)
 
-  defp rows(site_id, q, category, {skip, take}) do
+  defp rows(site_id, find, {skip, take}) do
     Skill
-    |> Ash.Query.for_read(:library, %{site_id: site_id, q: q, category: category})
+    |> Ash.Query.for_read(:library, Map.put(find, :site_id, site_id))
     |> Ash.Query.offset(skip)
     |> Ash.Query.limit(take)
     |> Ash.read!(authorize?: false)
@@ -907,17 +913,20 @@ defmodule MishkaAutomation.Skills do
 
   # What the shelf counts, in one query: a plugin's skill whose name a row holds is not shown, so
   # the rows of the plugins' names are asked with the counts (`folders` are the ones left).
-  defp counted(site_id, folders, q, category) do
+  defp counted(folders, site_id, list, %{q: q, named: named} = find) do
     slugs = Enum.map(folders, & &1.slug)
     every = Ash.Query.new(Skill)
 
     counts =
       asked(site_id, [
         {:all, :count, []},
-        {:hits, :count, query: SkillLibrary.holding(every, q, nil)},
-        {:found, :count, query: SkillLibrary.holding(every, q, category)},
+        {:hits, :count, query: SkillLibrary.holding(every, q, nil, named)},
+        {:found, :count, query: SkillLibrary.holding(every, q, find.category, named)},
         taken(slugs)
-        | for(cat <- @categories, do: {{:all, cat}, :count, query: [filter: [category: cat]]})
+        | for(
+            %{value: cat} <- list,
+            do: {{:all, cat}, :count, query: [filter: [category: cat]]}
+          )
       ])
 
     left = Enum.reject(folders, &(&1.slug in (counts.taken || [])))
@@ -928,8 +937,8 @@ defmodule MishkaAutomation.Skills do
       found: counts.found,
       all: counts.all + length(left),
       categories:
-        Map.new(@categories, fn cat ->
-          {cat, counts[{:all, cat}] + Enum.count(left, &(&1.category == cat))}
+        Enum.map(list, fn %{value: cat} = entry ->
+          Map.put(entry, :count, counts[{:all, cat}] + Enum.count(left, &(&1.category == cat)))
         end)
     }
   end
@@ -945,15 +954,16 @@ defmodule MishkaAutomation.Skills do
     |> Ash.aggregate!(aggregates, authorize?: false)
   end
 
-  defp folder_hit?(_folder, nil), do: true
+  defp folder_hit?(_folder, %{q: nil}), do: true
 
-  defp folder_hit?(folder, q) do
+  defp folder_hit?(folder, %{q: q, named: named}) do
     words = String.downcase(q)
 
-    Enum.any?(
-      [folder.slug, folder.title, folder.summary, folder.category],
-      &String.contains?(String.downcase(&1), words)
-    )
+    folder.category in named or
+      Enum.any?(
+        [folder.slug, folder.title, folder.summary],
+        &String.contains?(String.downcase(&1), words)
+      )
   end
 
   defp card(skill) do
@@ -962,7 +972,7 @@ defmodule MishkaAutomation.Skills do
       site_id: skill.site_id,
       site: skill.site_name,
       title: skill.title,
-      cat: Atom.to_string(skill.category),
+      cat: skill.category,
       files: skill.files_count,
       tokens: skill.tokens || 0,
       call_tokens: skill.call_tokens || 0,
@@ -1066,7 +1076,8 @@ end
 defmodule MishkaAutomation.Skills.Folder do
   @moduledoc """
   One skill's folder as it comes in (`MishkaAutomation.Skills.folder/1`): its `title` (its name
-  unless given), `category` (`writing`, `engineering` or `support`) and `files`, each a `path`,
+  unless given), `category` (a name, `writing` unless given; `MishkaAutomation.Skills.Categories` finds the
+  one it means) and `files`, each a `path`,
   its `text` and, if given, its `kind`. Checking it fills `slug`, `summary` and `instructions`
   from `SKILL.md` and each file's `kind` and `tokens`, and refuses a folder without one
   `SKILL.md`, with more than 20 files or 200 KB, two files on one path, a path that leaves the
@@ -1081,7 +1092,7 @@ defmodule MishkaAutomation.Skills.Folder do
 
     field :category, String.t(),
       default: "writing",
-      derives: "sanitize(trim, downcase) validate(enum=String[writing::engineering::support])"
+      derives: "sanitize(trim, squish) validate(string, not_empty)"
 
     field :slug, String.t()
     field :summary, String.t()

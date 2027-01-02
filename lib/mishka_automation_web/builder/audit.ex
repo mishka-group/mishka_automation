@@ -62,6 +62,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it; for a group inside another, into the group on the canvas holding it) |
+  | `start_alone`: the main start's group holds no step and no pipe leaves it, so the canvas does not show where a run begins (`MishkaAutomation.Workflow.Draft.alone/1`) | warning | Groups and pipes | "Join them", from the start to the one group nothing leads to, or to where a run begins |
   | `loop_cap`: a loop has no cap, or one over the ceiling | error | Groups and pipes | "Cap it at 2" |
   | `pipe_rule`: a condition is half written | error | Groups and pipes | "Make it Otherwise" |
   | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it Otherwise" |
@@ -69,6 +70,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
   | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
   | `script`: a Lua script holds what looks like a key typed into its code, one row per line (`MishkaAutomation.Script.typed_keys/1`); a run's page shows the code of a step to whoever reads the run | warning | Steps | — |
+  | `outside_words`: steps that ask a person at every level, since they send on or act by words somebody outside the site may have written (`MishkaAutomation.Guard.Ahead`), one row for all | note | People | — |
+  | `trusted_start`: a webhook that starts it is a source the site trusts (`MishkaAutomation.Guard.Trusted`) | note | People | — |
   | `script`: a group's Done when expression is empty ("Its Done when is empty") or not one expression of its language ("Its Done when cannot be read") | error | Groups and pipes | — |
   | `script`: a loop's expression is empty ("Its loop is empty") or not one expression of its language ("Its loop cannot be read"), on its pipe | error | Groups and pipes | — |
   | `script`: a Lua script, a group's Lua Done when or a Lua loop calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
@@ -83,6 +86,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `answer_twice`: another live workflow of the site answers the same event, named when the person may see it; a publish is refused. Not told of a paused workflow, which a publish leaves paused | error | Answer the caller | — |
   | `answer_slow`: a step on such a line asks a model | warning | Answer the caller | — |
   | `type_off`: a step whose type the site turned off (`MishkaAutomation.Resources.Changes.StepTypesOn.off/2`), while there is something to publish: what is live runs on, and a publish is refused | warning | Steps | — |
+  | `security_checks`: a step no longer runs the security checks its packs have it run in the live version (`MishkaAutomation.Evals.PackRule.lost/3`), while there is something to publish | warning | Steps | — |
   | `examples`: the workflow's examples stop its draft, or did not check it yet, while there is something to publish (`MishkaAutomation.Evals.Publish.by_examples/3`), where a publish waits for what the person decides in its window | warning | Before you publish | — |
   | `sandbox`: never tried in the sandbox, while there is something to publish | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`), such as `ai_no_key` (no model answers an AI step) and `model_unsafe` (a model a step asks failed Safety, `MishkaAutomation.Evals.Safety.held/2`) | its own, error when it names none | its own | a `builder:audit:fixes` plugin's |
@@ -113,7 +117,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Coding.Machines.Named
   alias MishkaAutomation.Connection.Missing
   alias MishkaAutomation.Engine.{Origin, Walk}
-  alias MishkaAutomation.Evals.Publish
+  alias MishkaAutomation.Evals.{PackRule, Publish}
+  alias MishkaAutomation.Guard.Trusted
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hub.Rule
   alias MishkaAutomation.Hub.Rules.Kept
@@ -132,7 +137,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.Triggers.{Answering, Events, OnlyWhen}
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomation.Workflow.{Called, Circle, Draft, Handed, StarterPermission}
-  alias MishkaAutomationWeb.Builder.{ConnectWindow, Document, Helpers, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{ConnectWindow, Document, Guard, Helpers, TriggerPart}
   alias MishkaAutomationWeb.Evals.PublishCheck
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Localized
@@ -169,8 +174,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       starts ++
         unasked(found, to_do) ++
         empty ++
+        start_alone(draft, document) ++
         to_do ++
         outside_unasked(draft, workflow, Document.site_of(ctx)) ++
+        from_outside(draft, Document.site_of(ctx), ctx[:id]) ++
         waits_each_time(draft, workflow, Document.site_of(ctx)) ++
         no_mail(draft, Document.site_of(ctx)) ++
         mail_nobody(draft, Document.site_of(ctx), ctx[:id], workflow) ++
@@ -913,6 +920,43 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       detail: gettext("A run that comes into this group finds nothing to do.")
     }
 
+  defp start_alone(draft, document) do
+    case Draft.alone(draft) do
+      nil ->
+        []
+
+      %{start: start, begins: begins} = alone ->
+        [
+          %{
+            rule: "start_alone",
+            level: :warning,
+            group: groups_group(),
+            container: start,
+            message: gettext("No pipe leaves the start"),
+            detail: where_it_begins(label(document, begins), led_to(alone) == begins),
+            suggestion: gettext("Join it to {$group}.", group: label(document, led_to(alone))),
+            fixes: [%{fix: "join", label: gettext("Join them")}]
+          }
+        ]
+    end
+  end
+
+  defp where_it_begins(group, true),
+    do:
+      gettext("A run begins at {$group} all the same, and the canvas does not show it.",
+        group: group
+      )
+
+  defp where_it_begins(group, false),
+    do:
+      gettext("A run would begin at {$group}, only because that group was made first.",
+        group: group
+      )
+
+  # Where the start surely leads: the one group nothing leads to, else where a run begins.
+  defp led_to(%{unled: [group]}), do: group
+  defp led_to(%{begins: group}), do: group
+
   defp remove_group_fix(true), do: []
   defp remove_group_fix(false), do: [%{fix: "remove", label: gettext("Remove the group")}]
 
@@ -967,6 +1011,63 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             fixes: []
           }
         end
+    end
+  end
+
+  # What words from outside change, its trusted sources read once.
+  defp from_outside(draft, site_id, workflow_id) do
+    trusted = Trusted.of(draft, site_id, workflow_id)
+    trusted_starts(trusted) ++ outside_words(draft, site_id, trusted)
+  end
+
+  # One finding for the workflow, at its first such step, with the others named.
+  defp outside_words(draft, site_id, trusted) do
+    asking = Guard.asking(draft, site_id, trusted)
+
+    case for(%{"id" => id} = step <- List.wrap(draft["steps"]), id in asking, do: step) do
+      [] ->
+        []
+
+      [first | _more] = steps ->
+        [
+          %{
+            rule: "outside_words",
+            level: :note,
+            group: people_group(),
+            node: first["id"],
+            message: gettext("Asks first, for words from outside the site"),
+            detail:
+              gettext(
+                "Somebody outside the site may have written what these steps use, so a person looks first, at every level: {$steps}.",
+                steps: Enum.map_join(steps, ", ", &(&1["name"] || &1["id"]))
+              ),
+            suggestion:
+              gettext(
+                "To let one run alone, hand it a sorted answer (a label, a yes or no, a number, a date) instead of the text."
+              ),
+            fixes: []
+          }
+        ]
+    end
+  end
+
+  defp trusted_starts(%{starts: starts}) do
+    for {key, title} <- starts do
+      memory_target(
+        %{
+          rule: "trusted_start",
+          level: :note,
+          group: people_group(),
+          message: gettext("\"{$title}\" is a trusted source", title: title),
+          detail:
+            gettext(
+              "What it sends is treated as your own words. If customers can write into it, a note or a name, turn trust off on its card."
+            ),
+          suggestion: gettext("Its card is on the workflow's Triggers tab."),
+          fixes: []
+        },
+        %{trigger: key}
+      )
     end
   end
 
@@ -1131,7 +1232,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           |> MishkaAutomation.Workflow.Definition.dump()
           |> MishkaAutomation.Memory.Plan.findings(site_id,
             level: level,
-            retry: own_retries(draft)
+            retry: own_retries(draft),
+            workflow_id: ctx[:id]
           )
 
         {:error, _errors} ->
@@ -1606,6 +1708,32 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       }
     end
   end
+
+  # Whoever edits the workflow may take a pack off a step: it is seen here before it is live.
+  defp security_checks(draft, %{site_id: site_id} = workflow) do
+    for %{step: id, pack: pack, checks: checks} <-
+          PackRule.lost(live_definition(workflow), draft, site_id) do
+      %{
+        rule: "security_checks",
+        level: :warning,
+        group: steps_group(),
+        node: id,
+        message: gettext("This step no longer runs the security checks of {$pack}", pack: pack),
+        detail:
+          gettext(
+            "The live version runs them here: {$checks}. Once this is published, none does.",
+            checks: Enum.join(checks, ", ")
+          ),
+        suggestion:
+          gettext(
+            "Pick the pack again under the step's checks, in the profile it had, or publish it as it is."
+          ),
+        fixes: []
+      }
+    end
+  end
+
+  defp security_checks(_draft, _not_saved_yet), do: []
 
   # What its examples hold, as the publish of this very draft would be told: they stop it, or did not
   # check it yet. What is decided there is decided in the publish window. Nothing is asked once a model
@@ -2406,6 +2534,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
       false ->
         type_off(draft, Document.site_of(ctx), workflow) ++
+          security_checks(draft, workflow) ++
           examples(document, to_do, ctx, workflow) ++ sandbox(workflow, draft)
     end
   end
@@ -2672,6 +2801,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     |> connected()
   end
 
+  defp fixed("start_alone", "join", _found, document, ctx) do
+    %{start: start} = alone = document |> Document.to_draft() |> Draft.alone()
+
+    case plain_pipe(start, led_to(alone), document, ctx) do
+      {:ok, op} -> {:ops, [op], gettext("Fixed: joined the start")}
+      {:error, sentence} -> {:error, sentence}
+    end
+  end
+
   defp fixed(rule, "after", found, document, _ctx)
        when rule in ["answer_start", "answer_durable"] do
     alone? = match?([_only], TriggerPart.ordered(document.nodes))
@@ -2773,21 +2911,31 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp connect_op(document, group, ctx) do
-    with from when is_binary(from) <- before(document, group),
-         {:ok, item} <- Document.new_edge(from, group, document, ctx) do
-      {:ok,
-       %{
-         kind: :add_edge,
-         item: Map.put(item, "data", %{"kind" => Plugins.key(Always)})
-       }}
-    else
+    case before(document, group) do
+      nil -> {:error, drawn_by_hand()}
+      from -> plain_pipe(from, group, document, ctx)
+    end
+  end
+
+  defp plain_pipe(from, to, document, ctx) do
+    case Document.new_edge(from, to, document, ctx) do
+      {:ok, item} ->
+        {:ok,
+         %{
+           kind: :add_edge,
+           item: Map.put(item, "data", %{"kind" => Plugins.key(Always)})
+         }}
+
       {:error, sentence} ->
         {:error, sentence}
 
-      _loop_or_none ->
-        {:error, gettext("Draw this pipe on the canvas: it goes back to an earlier group.")}
+      _loop ->
+        {:error, drawn_by_hand()}
     end
   end
+
+  defp drawn_by_hand,
+    do: gettext("Draw this pipe on the canvas: it goes back to an earlier group.")
 
   # Any pipe becomes an `always` one through the pipe kinds (`Document.convert/5`); a loop, which
   # stays a loop with its cap, only loses the half-written rule.

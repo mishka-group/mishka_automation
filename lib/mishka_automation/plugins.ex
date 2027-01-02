@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Plugins do
   | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
   | `:knowledge_sources` | `"knowledge:sources"` | `MishkaAutomation.Knowledge.Source` | the capturing `text`, `link`, `file`, `chat_message`; an extension links its records or adds a capturing source (a plain map in `maps` for a package that must not depend on Automation) |
   | `:knowledge_parsers` | `"knowledge:parsers"` | `MishkaAutomation.Knowledge.Parser` | `text`, `markdown`, `html`, `csv`, `pdf`; the AI part adds `recording` |
+  | `:knowledge_cleaners` | `"knowledge:cleaners"` | `MishkaAutomation.Knowledge.Cleaner` | `broken`, `frame_words`, `every_page`, `licence` |
   | `:knowledge_chunkers` | `"knowledge:chunkers"` | `MishkaAutomation.Knowledge.Chunker` | `structure`, `fixed` |
   | `:knowledge_enrichers` | `"knowledge:enrichers"` | `MishkaAutomation.Knowledge.Enricher` | `lead_summary`, `language`, `private_shapes` |
   | `:knowledge_retrievers` | `"knowledge:retrievers"` | `MishkaAutomation.Knowledge.Retriever` | `words`, `meaning` |
@@ -47,7 +48,7 @@ defmodule MishkaAutomation.Plugins do
   | `:theme_parts` | `"automation:theme_parts"` | `MishkaAutomation.Theme.Part` | `stylesheets`, `js_hooks`, `components`, `layouts`, `error_pages`, `head_code`, `redirects`, `translations`, `pages` |
   | `:memory_systems` | `"automation:memory"` | `MishkaAutomation.Knowledge.System` | `built_in` (Postgres) |
   | `:model_providers` | `"automation:models"` | `MishkaAutomation.AI.Provider` | `anthropic`, `openai`, `google`, `local`, `openai_compatible` |
-  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge`, `assistant`, `what_changed` |
+  | `:model_jobs` | `"automation:model_jobs"` | `MishkaAutomation.AI.Job` | `default`, `fast_cheap`, `writing`, `hardest`, `judge`, `assistant`, `what_changed`, `lesson_writer` |
   | `:platforms` | `"automation:channel:platforms"` | `MishkaAutomation.Channels.Platform` | none: a chat platform is always an extension's or a folder's own |
   | `:coding_agents` | `"automation:coding:agents"` | `MishkaAutomation.Coding.Agent` | `claude_code`, `codex`, `opencode` |
   | `:coding_boxes` | `"automation:coding:boxes"` | `MishkaAutomation.Coding.Box` | `container`, `gvisor`, `microvm` |
@@ -137,6 +138,7 @@ defmodule MishkaAutomation.Plugins do
 
   alias MishkaAutomation.Knowledge.{
     Chunker,
+    Cleaner,
     Embedder,
     Enricher,
     Eval,
@@ -327,6 +329,11 @@ defmodule MishkaAutomation.Plugins do
       behaviour: Parser,
       core: [Parser.Text, Parser.Markdown, Parser.Html, Parser.Csv, Parser.Pdf]
     },
+    knowledge_cleaners: %{
+      event: Events.knowledge_cleaners(),
+      behaviour: Cleaner,
+      core: [Cleaner.Broken, Cleaner.FrameWords, Cleaner.EveryPage, Cleaner.Licence]
+    },
     knowledge_chunkers: %{
       event: Events.knowledge_chunkers(),
       behaviour: Chunker,
@@ -467,7 +474,8 @@ defmodule MishkaAutomation.Plugins do
         Job.Hardest,
         Job.Judge,
         Job.Assistant,
-        Job.WhatChanged
+        Job.WhatChanged,
+        Job.LessonWriter
       ]
     },
     ai_conformance: %{
@@ -543,6 +551,7 @@ defmodule MishkaAutomation.Plugins do
           | :script_languages
           | :knowledge_sources
           | :knowledge_parsers
+          | :knowledge_cleaners
           | :knowledge_chunkers
           | :knowledge_enrichers
           | :knowledge_retrievers

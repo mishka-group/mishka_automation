@@ -43,6 +43,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
     outcomes: ["found", "nothing"],
     settings: MishkaAutomation.StepType.KnowledgeSearch.Settings
 
+  alias MishkaAutomation.Guard.Words
   alias MishkaAutomation.Knowledge.{RunReaders, Search, StepMemories}
   alias MishkaAutomation.StepType.Helpers
 
@@ -98,7 +99,7 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
       field :hits, list(),
         derives: "validate(list)",
         doc:
-          "Each hit: title, passage (its best piece, whole), score, scope, note_id, and cite (source, version, place, address)."
+          "Each hit: title, passage (its best piece, whole), score, scope, note_id, from_outside (words of somebody outside the site are in it), also (the note_id and title of each other note that says the same) and cite (source, version, place, address)."
 
       field :text, String.t(),
         derives: "validate(string)",
@@ -167,6 +168,11 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
   @doc "Nothing beside the `{{path}}` texts of its settings."
   def reads(_settings), do: []
 
+  @impl MishkaAutomation.StepType
+  @doc "From outside when one of its hits is a note with such words (`from_outside`)."
+  def words_of(_settings, answer),
+    do: if(Words.from_outside?(answer), do: :outside, else: :passes)
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with {:ok, made} <- RunReaders.for_step(context),
@@ -208,11 +214,18 @@ defmodule MishkaAutomation.StepType.KnowledgeSearch do
       "score" => hit.score,
       "scope" => to_string(hit.scope),
       "note_id" => hit.note_id,
+      "from_outside" => hit.from_outside,
+      "also" =>
+        for(
+          other <- Map.get(hit, :also, []),
+          do: %{"note_id" => other.note_id, "title" => other.title}
+        ),
       "cite" => %{
         "source" => hit.cite.source && to_string(hit.cite.source),
         "version" => hit.cite.version,
         "place" => hit.cite.piece,
-        "address" => hit.cite.address
+        "address" => hit.cite.address,
+        "date" => hit.cite[:dated_on] && Date.to_iso8601(hit.cite.dated_on)
       }
     }
 end

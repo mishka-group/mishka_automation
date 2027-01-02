@@ -32,8 +32,9 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   alias MishkaAutomation.Hub.Error.Raised
   alias MishkaAutomation.SiteClock
 
-  alias MishkaAutomation.Knowledge.{SourceForm, Sources}
+  alias MishkaAutomation.Knowledge.{SourceForm, Sources, Worth}
   alias MishkaAutomation.KnowledgeSource
+  alias MishkaAutomationWeb.Knowledge.CaptureSection
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -192,6 +193,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   ## The drawer
 
   attr(:drawer, :map, required: true)
+  attr(:settings?, :boolean, default: false)
 
   @doc "The drawer's body: what the source keeps, where it goes, its last run and last week."
   def drawer(assigns) do
@@ -250,7 +252,10 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
             <span class={["mt-[5px] size-2 flex-none rounded-full", dot(tone)]}></span>
             <span>
               <span class="block text-[12.5px] font-bold text-[#17161a]">{text}</span>
-              <span :if={note} class="block text-[11.5px] font-medium text-[#6f6d68]">{note}</span>
+              <span :if={note} class="block text-[11.5px] font-medium text-[#6f6d68]">
+                {note}
+                <CaptureSection.page_size sentence={note} may?={@settings?} />
+              </span>
             </span>
           </li>
         </ul>
@@ -320,7 +325,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   def keeps(%{kind: "crawl", depth: depth} = source),
     do:
       gettext(
-        "Pages of {$address}: {$depth}. Each one goes through the same steps as a note you add by hand: read, summarize, tag, embed.",
+        "Pages of {$address}: {$depth}. Each one goes through the same steps as a note you add by hand: read, clean, summarize, tag, embed.",
         address: source.name,
         depth: depth_text(depth)
       )
@@ -328,7 +333,7 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
   def keeps(%{kind: "feed"} = source),
     do:
       gettext(
-        "The entries of the feed {$address}. Each one goes through the same steps as a note you add by hand: read, summarize, tag, embed.",
+        "The entries of the feed {$address}. Each one goes through the same steps as a note you add by hand: read, clean, summarize, tag, embed.",
         address: source.name
       )
 
@@ -366,10 +371,10 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
        gettext("It runs at its next time, or now with Run it now."), :mute}
     ]
 
-  defp last_run(%{last_run: %{"sentence" => sentence}} = source),
+  defp last_run(%{last_run: %{"sentence" => sentence} = run} = source),
     do: [
-      {gettext("It could not run"),
-       sentence <> " · " <> SiteClock.full(source.last_run_at, source), :bad}
+      {could_not(run, source), sentence <> " · " <> SiteClock.full(source.last_run_at, source),
+       :bad}
     ]
 
   defp last_run(%{last_run: run} = source) do
@@ -404,10 +409,33 @@ defmodule MishkaAutomationWeb.Knowledge.SourceActions do
         :mute,
         &gettext("{$count} not read: robots.txt, another site or noindex", count: &1)
       ),
+      left_out(run),
       line(run, "failed", :bad, &gettext("{$count} could not be read", count: &1))
     ]
     |> Enum.reject(&is_nil/1)
   end
+
+  # "4 left out, not worth keeping: 3 × an error page, 1 × next to no words".
+  defp left_out(%{"left_out" => left_out}) when left_out != %{} do
+    reasons =
+      left_out
+      |> Enum.sort_by(&{-elem(&1, 1), elem(&1, 0)})
+      |> Enum.map_join(", ", fn {why, count} -> "#{count} × #{Worth.text(why)}" end)
+
+    {gettext("{$count} left out, not worth keeping",
+       count: left_out |> Map.values() |> Enum.sum()
+     ), reasons, :mute}
+  end
+
+  defp left_out(_run), do: nil
+
+  defp could_not(%{"tries" => _tries}, %{on: true, next_run_at: %DateTime{} = at} = source),
+    do:
+      gettext("It could not be read, it tries again at {$time}",
+        time: SiteClock.text(at, "%H:%M", source)
+      )
+
+  defp could_not(_run, _source), do: gettext("It could not run")
 
   defp line(run, key, tone, text) do
     case Map.get(run, key, 0) do

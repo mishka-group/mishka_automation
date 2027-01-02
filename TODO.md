@@ -47,6 +47,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A master's own new post is not asked about** by a workflow that answers "before create": the Blog fires no before event
   for a master ([blog#106](https://github.com/mishka-group/mishka_blog/issues/106)). The trigger's form says so while it is so, read
   from the action (`Events.master_unasked?/1`). After the Blog's release delete that sentence and this line.
+- [ ] **The pictures of a style are found with a pattern, not with a parser.** `igniter_css` answers the values of a declaration but not the addresses in its `url(...)`; once it has `extract_urls/2`, `MishkaAutomation.Builder.Pictures` reads them with it.
 
 ## Runs list and one run
 
@@ -102,6 +103,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **Codex has only met a stand-in model in the runner:** OpenCode and Claude Code did real tasks with a real model, Claude Code up to a draft pull request on GitHub. Issue: [#400](https://github.com/mishka-group/mishka_automation/issues/400). `runner/test/mishka_runner/real_agents_test.exs`
 - [ ] **The runner reaches a repository over https only:** an ssh key for one repository (a deploy key) cannot be its login. Real once `MishkaRunner.Git` takes ssh with the host's key checked. Issue: [#400](https://github.com/mishka-group/mishka_automation/issues/400). `runner/lib/mishka_runner/git.ex`, `docs/coding.md`
 - [ ] **A runner on macOS does no work that needs a host:** its box has no way out there, so checks that list hosts have no result and no agent runs. Issue: [#383](https://github.com/mishka-group/mishka_automation/issues/383). `runner/`, `docs/coding.md`
+- [ ] **A step type does not say which fields of its answer are HTML,** so the cleaning of words from outside finds out by itself (`MishkaAutomation.Guard.Clean`, kind `:unknown`). Done when a step type names them, first "HTTP request" by the answer's content type. Issue: [#379](https://github.com/mishka-group/mishka_automation/issues/379).
 - [ ] **The sandboxes gVisor and microVM can be picked and wait for a runner that has them,** so work from outside waits until a person gives it to one machine. Issue: [#383](https://github.com/mishka-group/mishka_automation/issues/383). `coding/box/`
 - [ ] **GitHub itself has not called a site yet:** the workflows for GitHub were tried with the issue and the pull request of a real repository, in both content types, sent to the webhook's address by us. A call from GitHub needs a site with a public https address. Issue: [#379](https://github.com/mishka-group/mishka_automation/issues/379). `coding/hosts/github/`
 

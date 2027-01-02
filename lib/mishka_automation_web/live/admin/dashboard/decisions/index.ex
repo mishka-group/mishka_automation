@@ -1213,6 +1213,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp settle_ms, do: Application.get_env(:mishka_automation, :decision_settle_ms, @settle_ms)
 
+  # The fold's own time, and a little for the browser to end it.
+  defp fold_ms,
+    do: Application.get_env(:mishka_automation, :decision_fold_ms, Parts.fold_ms() + 40)
+
   # The card shown its answer long enough: it fades and folds out of the list in its place (its
   # row's `leaving`), and when it was the one open beside it the page opens the next waiting card
   # at once, or says nothing waits. Its side keeps the answer (`done`) until the deck is read again
@@ -1223,7 +1227,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     chosen? = id in [socket.assigns.held, chosen_id(socket)]
     entry = if chosen?, do: Map.put(entry, :done, true), else: entry
 
-    Process.send_after(self(), {:folded, id}, Parts.fold_ms() + 40)
+    Process.send_after(self(), {:folded, id}, fold_ms())
 
     socket
     |> update(:settling, &Map.put(&1, id, %{entry | phase: :leaving}))
@@ -1963,17 +1967,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   attr(:me, :string, required: true)
 
   defp drawer_body(%{drawer: {:look, card}} = assigns) do
-    assigns = assign(assigns, card: card, look: (card.decision || %{})["look"] || %{})
+    decision = card.decision || %{}
+
+    assigns =
+      assign(assigns,
+        card: card,
+        look: decision["look"] || %{},
+        links?: (decision["touched"] || []) == []
+      )
 
     ~H"""
     <div class="flex flex-col gap-[18px]" data-testid="drawer-look">
-      <Draft.draft :if={@look["text"]} text={@look["text"]} />
+      <Draft.draft :if={@look["text"]} text={@look["text"]} links?={@links?} />
       <Components.drawer_section
         :for={row <- @look["rows"] || []}
         title={row["name"]}
         testid="drawer-look-row"
       >
-        <Draft.draft :if={@look["on_card"]} text={row["value"]} />
+        <Draft.draft :if={@look["on_card"]} text={row["value"]} links?={@links?} />
         <p
           :if={!@look["on_card"]}
           class="m-0 whitespace-pre-wrap text-[12.5px] font-medium leading-5 text-[#3a382f] [overflow-wrap:anywhere]"

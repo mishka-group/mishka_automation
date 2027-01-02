@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Knowledge.Index do
 
   ## Queries
 
-  One job makes at most **seven** queries inside its transaction, and four when nothing changed:
+  One job makes at most **nine** queries inside its transaction, and four when nothing changed:
 
     1. for a note, the note itself, locked until the transaction ends (its state and current
        version);
@@ -34,9 +34,16 @@ defmodule MishkaAutomation.Knowledge.Index do
        adds those);
     3. the item's pieces (their ids, hashes and places);
     4. one delete of the pieces that left (only when some did);
-    5. one insert of the new pieces (only when there are some);
-    6. one update of the kept pieces that moved (only when some did);
-    7. the item's own update.
+    5. one read of the memory's pieces that say the same as the new ones (only when there are some), and one update of those;
+    6. one insert of the new pieces (only when there are some);
+    7. one update of the kept pieces that moved (only when some did);
+    8. the item's own update.
+
+  ## Once in a memory
+
+  A piece that says what another note of the same memory says already, under the same headings and for the same readers, is not
+  kept twice: that piece remembers this item too (`KnowledgePiece`'s `also`), and a hit on it names both notes. Once it leaves, the
+  items it remembered are cut again and keep their own (`MishkaAutomation.Knowledge.System.Postgres.left/2`).
 
   A failed or skipped note's item makes at most four: the note, the text, one delete of the
   pieces it had (only when it had some), and its update; a gone one three: the note, one delete
@@ -89,6 +96,7 @@ defmodule MishkaAutomation.Knowledge.Index do
         chunker: "structure",
         target: 300,
         overlap: 30,
+        least: 15,
         max: 512,
         hold: [:key, :email, :phone]
 
@@ -106,6 +114,7 @@ defmodule MishkaAutomation.Knowledge.Index do
   alias MishkaAutomation.Knowledge.System, as: MemorySystem
   alias MishkaAutomation.{KnowledgeNote, KnowledgeNoteVersion}
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteItem
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaInstaller.Event.Hook
 
   @span [:mishka_cms, :automation_knowledge, :index]
@@ -134,7 +143,7 @@ defmodule MishkaAutomation.Knowledge.Index do
 
     %{
       chunker: Keyword.get(env, :chunker, "structure"),
-      sizes: Chunker.Settings.new(Map.new(Keyword.take(env, [:target, :overlap, :max]))),
+      sizes: Chunker.Settings.new(Map.new(Keyword.take(env, [:target, :overlap, :least, :max]))),
       hold: Keyword.get(env, :hold, [:key, :email, :phone])
     }
   end
@@ -170,7 +179,10 @@ defmodule MishkaAutomation.Knowledge.Index do
   # What the item becomes and what was written; every piece write happens here.
   defp run(item) do
     with {:ok, text, item} <- read(item),
-         {:ok, parsed} <- Parser.parse(Parser.for_media_type(item.media_type), text),
+         {:ok, parsed} <-
+           Parser.parse(Parser.for_media_type(item.media_type), text, %{
+             most_bytes: SiteLimits.page_bytes(item.site_id)
+           }),
          {:ok, parsed} <- plugged(item, parsed) do
       kept(item, parsed, text)
     else
@@ -192,12 +204,7 @@ defmodule MishkaAutomation.Knowledge.Index do
   # A linked record is read by the system through its source's read action, so a record that
   # read leaves out (a draft, an unpublished page) is gone; its title, address, reach tags and
   # media type are the record's as it is now.
-  defp read(%{source: "note"} = item) do
-    case text(item) do
-      {:ok, text, number} -> {:ok, text, %{item | version_number: number}}
-      gone -> gone
-    end
-  end
+  defp read(%{source: "note"} = item), do: text(item)
 
   defp read(%{source: key, record_id: record_id} = item) when is_binary(record_id) do
     with {:ok, source} <- Source.fetch(key),
@@ -235,12 +242,12 @@ defmodule MishkaAutomation.Knowledge.Index do
   # job and that change never interleave, and the job cuts the version that is current then.
   defp text(%{source: "note", note_id: note_id} = item) when is_binary(note_id) do
     with {:ok, number} <- current(item),
-         {:ok, %{text: text}} <-
+         {:ok, %{text: text, dated_on: dated_on}} <-
            KnowledgeNoteVersion
            |> Ash.Query.filter(note_id == ^note_id and number == ^number)
-           |> Ash.Query.select([:text])
+           |> Ash.Query.select([:text, :dated_on])
            |> Ash.read_one(tenant: item.site_id, authorize?: false) do
-      {:ok, text, number}
+      {:ok, text, %{item | version_number: number, dated_on: dated_on}}
     else
       {:gone, sentence} -> {:gone, sentence}
       _gone -> {:gone, gettext("Its note's version is no longer there.")}
@@ -342,7 +349,8 @@ defmodule MishkaAutomation.Knowledge.Index do
         title: facts.title,
         language: facts.language,
         search_config: config,
-        hash: hash([facts.title, piece.heading_path, piece.text, facts.language | reach(item)])
+        hash: hash([facts.title, piece.heading_path, piece.text, facts.language | reach(item)]),
+        same: hash([piece.heading_path, String.slice(piece.text, piece.overlap..-1//1)])
       })
     end)
     |> Enum.uniq_by(& &1.hash)
@@ -392,13 +400,17 @@ defmodule MishkaAutomation.Knowledge.Index do
       failed_at: nil
     }
 
-    changes = Map.merge(changes, Map.take(item, [:address, :reach, :media_type, :version_number]))
+    changes =
+      Map.merge(
+        changes,
+        Map.take(item, [:address, :reach, :media_type, :version_number, :dated_on])
+      )
 
     {changes, Map.put(counts, :outcome, :indexed)}
   end
 
   defp kept_by(system, pieces, item) do
-    case system.keep(pieces, %{site_id: item.site_id, item_id: item.id}) do
+    case system.keep(pieces, %{site_id: item.site_id, item_id: item.id, note_id: item.note_id}) do
       {:ok, %{written: _written, kept: _kept, dropped: _dropped} = counts} ->
         {:ok, counts}
 

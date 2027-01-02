@@ -104,7 +104,9 @@ defmodule MishkaAutomation.Resources.Changes.KnowledgeNoteCapture do
         tags = Changeset.get_attribute(changeset, :tags) || []
 
         changeset
+        |> Changeset.set_context(%{left_out: read.left_out, dated_on: read.dated_on})
         |> Changeset.force_set_argument(:text, read.text)
+        |> Changeset.put_context(:from_outside, read.words == :outside)
         |> Changeset.force_change_attribute(:kind, read.kind)
         |> Changeset.force_change_attribute(:tags, Enum.take(Enum.uniq(tags ++ read.tags), 30))
         |> keep_unless_given(:source, read.source && String.slice(read.source, 0, 300))

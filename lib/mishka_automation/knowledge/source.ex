@@ -99,6 +99,11 @@ defmodule MishkaAutomation.Knowledge.Source do
   (`url`, `text`, `media_id`, `from`, `title`, `number`) and the ones the source names in
   `inputs: [:slug]`, so a capture never makes an atom from what a caller sent.
 
+  What a capturing source fetches counts as written by somebody outside the site, and its note says so
+  (`from_outside`), unless the source says `words: :ours`, as a pasted text and a file of the media library do. The
+  records of a linked source are the site's own, which its people published. A run that reads such a note treats it as
+  any other words from outside (`MishkaAutomation.Guard.Words`).
+
   `fetch/2` is handed the input and `%{actor:, site_id:}`, and answers `%{title:, text:}` with
   `format` (`:markdown`, `:html`, `:text`, or a `media_type` for bytes a parser reads, such as
   `"application/pdf"`), and may add `source` (the line the note says it came from) and `tags`.
@@ -206,6 +211,18 @@ defmodule MishkaAutomation.Knowledge.Source do
       derives: "validate(enum=Atom[article::chat::file::web_page])",
       doc: "The kind of the note a capturing source makes (`MishkaAutomation.KnowledgeNote`)."
 
+    field :words, atom(),
+      default: :outside,
+      derives: "validate(enum=Atom[outside::ours])",
+      doc:
+        "Whose words a capturing source brings: `:ours` when the site's own people wrote or chose them."
+
+    field :clean, boolean(),
+      default: true,
+      derives: "validate(boolean)",
+      doc:
+        "Whether what a capturing source finds goes through the cleaners (`MishkaAutomation.Knowledge.Cleaner`): off for words a person wrote or picked themselves."
+
     callback :url, [record :: struct(), site_id :: String.t()], String.t() | nil,
       doc: "Where a person opens `record`, instead of the `url` option.",
       optional: true
@@ -231,9 +248,9 @@ defmodule MishkaAutomation.Knowledge.Source do
 
     callback :entries,
              [source :: struct(), context :: map()],
-             {:ok, map()} | {:error, String.t()},
+             {:ok, map()} | {:error, String.t()} | {:away, String.t()},
              doc:
-               "A source that captures by itself: what it finds on one run of the `MishkaAutomation.KnowledgeSource` row, as `context.actor` on `context.site_id`: `%{entries: [%{key:, title:, hash:, source:, input:}], complete: boolean}`, and `failed` and `refused` counts.",
+               "A source that captures by itself: what it finds on one run of the `MishkaAutomation.KnowledgeSource` row, as `context.actor` on `context.site_id`: `%{entries: [%{key:, title:, hash:, source:, input:}], complete: boolean}`, and `failed` and `refused` counts, and in `left_out` the pages not worth keeping, each `%{key:, title:, why:}` (`MishkaAutomation.Knowledge.Worth`). `{:away, sentence}` when nobody answers now: it is run again after some minutes.",
              optional: true
   end
 

@@ -129,7 +129,7 @@ defmodule MishkaAutomation.Evals.Check.AltText do
   end
 
   defp html(text) do
-    case String.contains?(text, "<img") do
+    case String.contains?(text, "<") do
       false ->
         []
 
