@@ -36,9 +36,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   alias MishkaAutomation.Builder.{SetupForm, Typed}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.ScriptLanguages
+  alias MishkaAutomationWeb.Builder.{EditorHelp, TriggerPart, Values}
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaAutomationWeb.Builder.Parts
-  alias MishkaAutomationWeb.Builder.{TriggerPart, Values}
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
@@ -148,8 +148,15 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     |> with_values(form, graph, subject)
   end
 
-  defp with_readable(defaults, form, graph) when form in [:add_pipe, :add_loop],
-    do: Map.put(defaults, :readable, readable(graph))
+  defp with_readable(defaults, form, graph) when form in [:add_pipe, :add_loop] do
+    # What a loop's expression box offers, by the group the form picks it to leave.
+    places =
+      for %{id: id, parent: nil} <- graph.containers,
+          into: %{},
+          do: {id, EditorHelp.place(:loop, graph, id)}
+
+    Map.merge(defaults, %{readable: readable(graph), help: %{loop: {:from, places}}})
+  end
 
   defp with_readable(defaults, _form, _graph), do: defaults
 

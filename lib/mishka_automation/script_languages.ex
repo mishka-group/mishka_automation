@@ -202,6 +202,21 @@ defmodule MishkaAutomation.ScriptLanguages do
   defp limit_of(_exception), do: nil
 
   @doc """
+  The dotted `path` of a value as code in the language of `key` reads it
+  (`MishkaAutomation.ScriptLanguage` `path/1`); the dotted path itself for a language that does
+  not say.
+  """
+  @spec path(String.t() | nil, String.t()) :: String.t()
+  def path(key, path) do
+    with {:ok, language} <- fetch(key),
+         true <- Code.ensure_loaded?(language) and function_exported?(language, :path, 1) do
+      language.path(path)
+    else
+      _none -> path
+    end
+  end
+
+  @doc """
   The calls in `code`, in the language of `key`, it may not make; `{:ok, []}` for a language that
   cannot name them, `:error` when the code does not parse.
   """

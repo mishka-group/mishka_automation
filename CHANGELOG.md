@@ -3,6 +3,9 @@
 ## 0.0.1
 
 - Initial version
+- The code boxes of a workflow (a Lua step, a loop's expression, Done when) offer what their place can read: the values
+  of the steps before it with their kind and an example, `item` and `index` inside a For each, and `round` in a loop, written as
+  the box's language reads them (#449).
 - A site has its own categories for its skills beside Writing, Engineering and Support (#435).
   - In New skill and in a new version the category is a searched list. Type a name that is not there and its last row
     adds it with the skill.

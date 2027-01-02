@@ -290,6 +290,14 @@ to the code as `language`; none is Lua. A form shows "Written in" only when a pe
 more than one.
 _Avoid_: runtime, engine, interpreter (an interpreter is how one language runs)
 
+**Code box help**:
+What a code box of the builder offers while someone types
+(`MishkaAutomationWeb.Builder.EditorHelp`): the values of earlier steps as "+ Value from a step"
+knows them, `item` and `index` inside a For each, `round` in a loop, and the words of the box's
+language, each value's path written the language's own way (`ScriptLanguage` `path/1`). It holds
+names and kinds, never a value, and at most 300 of them, the nearest steps first.
+_Avoid_: autocomplete list, suggestions
+
 **Interpreter step**:
 One node of an Elixir expression's syntax tree walked, or one call of a function the expression
 made (`MishkaAutomation.ElixirScript.Interpreter`); an expression may take 1,000. Lua counts

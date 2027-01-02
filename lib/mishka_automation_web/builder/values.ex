@@ -9,6 +9,7 @@ defmodule MishkaAutomationWeb.Builder.Values do
 
     * `readable/1`: for each top-level group a pipe may leave, the nodes whose result a rule may
       read there, the toolbar's "Add a condition and a pipe" offers;
+    * `after_group/2`: the values a rule leaving a group may read, for a loop's expression;
     * `earlier/2`: for one step, the values the steps before it give, with the step's name, the
       path and the kind of the value, which "+ Value from a step" offers;
     * `uses/2`: the paths one step reads, as the Publish check judges them
@@ -87,6 +88,65 @@ defmodule MishkaAutomationWeb.Builder.Values do
       _none ->
         []
     end
+  end
+
+  @doc """
+  The values a rule leaving the top-level group `id` may read once the group ended, such as a
+  loop's expression: what the trigger started the run with, and what the steps of the group and of
+  the groups before it give, none from inside a for-each.
+  """
+  @spec after_group(Graph.t(), String.t()) :: [value()]
+  def after_group(graph, id) do
+    homes = homes(graph)
+    before = Definition.reach(backwards(graph), [id])
+
+    graph.nodes
+    |> Enum.filter(&outside?(&1, homes[&1.id], before))
+    |> Enum.flat_map(&(declared(&1, graph) ++ given(&1)))
+    |> Enum.uniq_by(& &1.path)
+  end
+
+  @doc """
+  `values` of steps with the nearest first, seen from the step or top-level group `id`: its own
+  group's steps, then the group one pipe before, and so on, the later step of a group first. A
+  step's values keep their order, and what the trigger started the run with comes last.
+  """
+  @spec nearest([value()], Graph.t(), String.t()) :: [value()]
+  def nearest(values, graph, id) do
+    homes = homes(graph)
+    start = top_of(homes, id)
+    away = away(Enum.group_by(backwards(graph), &elem(&1, 0), &elem(&1, 1)), [start], %{}, 0)
+
+    places =
+      graph.nodes
+      |> Enum.with_index()
+      |> Map.new(fn {node, at} ->
+        {node.id, {Map.get(away, elem(homes[node.id], 0), map_size(away)), -at}}
+      end)
+
+    Enum.sort_by(values, &Map.get(places, &1.from_id, {map_size(places), 0}))
+  end
+
+  @doc "Whether the step `id` runs inside a For each, at any depth."
+  @spec each?(Graph.t(), String.t()) :: boolean()
+  def each?(graph, id) do
+    case homes(graph) do
+      %{^id => {_top, each?}} -> each?
+      _none -> false
+    end
+  end
+
+  @doc "Whether the step `id` is among those a loop of the draft runs again."
+  @spec looped?(Graph.t(), String.t()) :: boolean()
+  def looped?(graph, id) do
+    top = top_of(homes(graph), id)
+    ahead = for edge <- graph.edges, forward?(edge), do: {edge.from, edge.to}
+    back = backwards(graph)
+
+    Enum.any?(graph.edges, fn edge ->
+      not forward?(edge) and MapSet.member?(Definition.reach(ahead, [edge.to]), top) and
+        MapSet.member?(Definition.reach(back, [edge.from]), top)
+    end)
   end
 
   @doc """
@@ -219,6 +279,29 @@ defmodule MishkaAutomationWeb.Builder.Values do
 
   defp outside?(node, {top, each?}, before),
     do: TriggerPart.trigger?(node) or (MapSet.member?(before, top) and not each?)
+
+  # The top-level group of the step `id`, or `id` itself when it is a group.
+  defp top_of(homes, id) do
+    case homes do
+      %{^id => {top, _each?}} -> top
+      _group -> id
+    end
+  end
+
+  # How many pipes before the first of `groups` each group stands.
+  defp away(_before, [], found, _far), do: found
+
+  defp away(before, groups, found, far) do
+    found = Enum.reduce(groups, found, &Map.put_new(&2, &1, far))
+
+    next =
+      groups
+      |> Enum.flat_map(&Map.get(before, &1, []))
+      |> Enum.uniq()
+      |> Enum.reject(&is_map_key(found, &1))
+
+    away(before, next, found, far + 1)
+  end
 
   # Each node's top-level group, and whether a for-each group holds it on the way up.
   defp homes(graph) do

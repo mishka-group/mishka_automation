@@ -352,8 +352,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       |> LazyHTML.query("[data-testid=pipe-setup] [phx-hook=PbCodeEditor][data-language=lua]")
       |> LazyHTML.attribute("data-completions")
 
-    assert offered |> Jason.decode!() |> Enum.map(& &1["label"]) ==
-             ~w(round input steps trigger run)
+    labels = offered |> Jason.decode!() |> Enum.map(& &1["label"])
+    assert ~w(round input steps trigger run) -- labels == []
+    assert "steps.fetch.output.status" in labels
 
     assert render(view) =~ "What the expression reads"
     before = length(session(workflow).past)

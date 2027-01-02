@@ -35,6 +35,24 @@ defmodule MishkaAutomation.ScriptLanguage.Lua do
   @impl true
   def run(code, ctx), do: Script.run(code, ctx)
 
+  @keywords ~w(and break do else elseif end false for function goto if in local nil not or
+               repeat return then true until while)
+
+  @impl true
+  def path(path) do
+    [root | rest] = String.split(path, ".")
+    Enum.reduce(rest, root, &(&2 <> part(&1)))
+  end
+
+  # Lua counts a list from 1, a path from 0; a name that is not a Lua name stands in brackets.
+  defp part(name) do
+    case {Integer.parse(name), Regex.match?(~r/^[A-Za-z_][A-Za-z0-9_]*$/, name)} do
+      {{at, ""}, _name?} when at >= 0 -> "[#{at + 1}]"
+      {_text, true} when name not in @keywords -> "." <> name
+      _quoted -> "[" <> JSON.encode!(name) <> "]"
+    end
+  end
+
   @impl true
   defdelegate refused_calls(code), to: Expression
 

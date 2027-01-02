@@ -75,13 +75,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Knowledge.{StepMemories, StepNotes, Systems}
   alias MishkaAutomation.{People, Plugins}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
-  alias MishkaAutomation.Script.Help
   alias MishkaAutomation.Settings.Features
   alias MishkaAutomation.StepType
   alias MishkaAutomation.Workflow.{Answerers, Called}
   alias MishkaAutomationWeb.Builder.AnswerShapePart
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
-  alias MishkaAutomationWeb.Builder.Values
+  alias MishkaAutomationWeb.Builder.{EditorHelp, Values}
   alias MishkaAutomationWeb.Design.Icons
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.{DocumentSession, Graph}
@@ -287,7 +286,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         |> Map.put(:group_runs_on, Document.runs_on(session.document, step.container))
         |> Map.put(:workflow_people, workflow_people(step, session, user))
         |> Map.merge(readable(step, session))
-        |> completing(step.type)
+        |> completing(step, session.document)
         |> remembering(step.type, data)
         |> SetupNeed.put(),
       guard:
@@ -314,13 +313,17 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     |> Map.put(:had, had)
   end
 
-  # A Lua step's code box completes what a script may call on the site
-  # (`MishkaAutomationWeb.UIAdapter.textarea/1`): read once here, as the step is chosen, rather
-  # than each time the box is drawn again while its code is typed.
-  defp completing(%{site_id: site_id} = defaults, type) do
+  # A Lua step's code box completes what a script may call on the site and the values of the
+  # steps before it (`MishkaAutomationWeb.Builder.EditorHelp`): made once here, as the step is
+  # chosen, rather than each time the box is drawn again while its code is typed.
+  defp completing(%{site_id: site_id} = defaults, %{type: type, id: id}, document) do
     case type == MishkaAutomation.Plugins.key(MishkaAutomation.StepType.Script) do
-      true -> Map.put(defaults, :completions, %{script: Help.completions(:script, site_id)})
-      false -> defaults
+      true ->
+        help = :script |> EditorHelp.place(document, id) |> EditorHelp.entries(nil, site_id)
+        Map.put(defaults, :completions, %{script: help})
+
+      false ->
+        defaults
     end
   end
 

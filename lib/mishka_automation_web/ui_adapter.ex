@@ -72,8 +72,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomationWeb.Builder.EditorHelp
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design.Icons
+  alias MishkaAutomationWeb.FormState
   alias Phoenix.LiveView.JS
 
   def icon(%{name: name} = assigns) when is_binary(name) do
@@ -442,11 +444,14 @@ defmodule MishkaAutomationWeb.UIAdapter do
   A code field with `extra %{code: editor, completions: place}` (`:script`, `:expression` or
   `:loop`; the map, or the one a form's `extra fn state -> map end` gives each time it is drawn,
   as a box that follows "Written in" does, `MishkaAutomation.Builder.Typed.code_box/2`) hands the
-  core's code box what that place may call as its completions
-  (`MishkaAutomation.Script.Help.completions/2`) for the site in the form's `:site_id` default, so
-  a plugin's functions are offered only while its package is on there. A form whose defaults
-  already hold them (`completions: %{place => list}`, read once as the form opens, as a Lua
-  step's Setup does) hands those on, and they are not read again each time the box is drawn.
+  core's code box the help of that place (`MishkaAutomationWeb.Builder.EditorHelp`): the values of
+  earlier steps, the place's own names and the language's words, written for the form's
+  "Written in". The place is read from the form's `defaults`: `help: %{place => place}`, or
+  `%{place => {:from, %{group => place}}}` where the form picks the group ("From group"); without
+  one the box offers the language's words for the site in the `:site_id` default. A form whose
+  defaults already hold the list (`completions: %{place => help}`, made once as the form opens,
+  as a Lua step's Setup does) hands it on. A sentence under the box says when values of farther
+  steps were left out.
 
   A field with `extra %{writer: writer}` lets a model write its text: it is drawn inside
   `MishkaAutomationWeb.ChangeNoteWriter`, whose bar stands under the text in the same box. With a nil
@@ -471,9 +476,24 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   def textarea(%{extra: %{code: language, completions: place} = extra} = assigns)
       when is_binary(language) and place in [:script, :expression, :loop] do
-    assigns
-    |> assign(:extra, %{extra | completions: completions(assigns, place)})
-    |> super()
+    %{entries: entries, cut?: cut?} = completions(assigns, place)
+    assigns = assign(assigns, :extra, %{extra | completions: entries})
+
+    case cut? do
+      false ->
+        super(assigns)
+
+      true ->
+        ~H"""
+        {super(assigns)}
+        <p data-testid="code-help-cut" class="mt-1 text-[12px] leading-[1.5] text-[#6f6c66]">
+          {gettext(
+            "This box offers the {$count} nearest names. A value of a step farther back can still be typed.",
+            count: MishkaAutomationWeb.Builder.EditorHelp.cap()
+          )}
+        </p>
+        """
+    end
   end
 
   def textarea(%{extra: %{writer: nil} = extra} = assigns),
@@ -517,10 +537,36 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   defp completions(%{state: %{defaults: %{completions: %{} = read}}}, place)
        when is_map_key(read, place),
-       do: Map.fetch!(read, place)
+       do: listed(Map.fetch!(read, place))
 
-  defp completions(assigns, place),
-    do: MishkaAutomation.Script.Help.completions(place, form_site(assigns))
+  defp completions(assigns, place) do
+    assigns
+    |> here(place)
+    |> EditorHelp.entries(language(assigns), form_site(assigns))
+  end
+
+  defp listed(entries) when is_list(entries), do: %{entries: entries, cut?: false}
+  defp listed(help), do: help
+
+  defp here(%{state: %{defaults: %{help: %{} = help} = defaults} = state}, place) do
+    case help do
+      %{^place => {:from, groups}} ->
+        group = FormState.value(state, :from, defaults[:from])
+        Map.get_lazy(groups, group, fn -> EditorHelp.place(place, nil, nil) end)
+
+      %{^place => here} ->
+        here
+
+      _none ->
+        EditorHelp.place(place, nil, nil)
+    end
+  end
+
+  defp here(_assigns, place), do: EditorHelp.place(place, nil, nil)
+
+  # The form's "Written in"; none, as for a script step's code, is Lua.
+  defp language(%{state: state}), do: FormState.value(state, :language, nil)
+  defp language(_assigns), do: nil
 
   defp form_site(%{state: %{defaults: %{site_id: site_id}}}), do: site_id
   defp form_site(_assigns), do: nil

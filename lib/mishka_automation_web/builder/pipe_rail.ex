@@ -35,7 +35,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   alias MishkaAutomation.PipeKind.Loop
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.ScriptLanguages
-  alias MishkaAutomationWeb.Builder.{Document, Parts, WorkflowKind}
+  alias MishkaAutomationWeb.Builder.{Document, EditorHelp, Parts, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsCore.Builder.Kind.Info
 
@@ -176,6 +176,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       keep_rounds: stored["keep_rounds"] == true,
       script: stored["script"],
       language: ScriptLanguages.key(stored["language"]),
+      help: %{loop: EditorHelp.place(:loop, graph, pipe.from)},
       languages:
         ScriptLanguages.offered(extra.site_id, assigns[:current_user], stored["language"]),
       script_writer?: ScriptWriter.writer?(assigns[:current_user]),

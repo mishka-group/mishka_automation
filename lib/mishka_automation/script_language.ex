@@ -54,6 +54,7 @@ defmodule MishkaAutomation.ScriptLanguage do
   (`%{reason:, limit:, message:}`) shapes as `MishkaAutomation.Script`, so the step, the journal
   and the telemetry read every language alike. `refused_calls/1` and `unknown_names/2` let the
   Audit name a call the language refuses and a name the place does not hand, before it runs.
+  `path/1` writes a value's path the language's own way for the code box's help.
   """
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
@@ -118,6 +119,14 @@ defmodule MishkaAutomation.ScriptLanguage do
       optional: true,
       doc:
         "The calls in `code` it may not make, each with its line; `:error` when it does not parse."
+
+    callback :path, [path :: String.t()], String.t(),
+      optional: true,
+      doc: """
+      A value's dotted path (`steps.fetch.output.items.0.name`, a list item by its number, counted
+      from 0) as code in this language reads it, for the code box's help. Without it the dotted
+      path is offered as it is.
+      """
 
     callback :unknown_names,
              [code :: String.t(), known :: [String.t()]],
