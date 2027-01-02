@@ -272,7 +272,10 @@ defmodule MishkaAutomation.Evals.Overview do
 
     with true <- Ash.can?({EvalFullRun, action}, user, tenant: user.site_id),
          %{} = trial <-
-           EvalFullRun |> Ash.Query.for_read(action, %{}, opts) |> Ash.read_one!(opts) do
+           EvalFullRun
+           |> Ash.Query.for_read(action, %{}, opts)
+           |> Ash.Query.limit(1)
+           |> Ash.read_one!(opts) do
       trial |> Map.from_struct() |> Map.merge(%{model: model(trial), tried: tried(trial, user)})
     else
       _none -> nil

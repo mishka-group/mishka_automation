@@ -20,6 +20,8 @@ defmodule MishkaAutomationWeb.EvalsEverySitePageTest do
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite
 
+  @model "claude-opus-5-5"
+
   setup ctx do
     :ok = plug_in(:eval_subjects, ProbeEvals.Subjects)
     :ok = plug_in(:checks, ProbeEvals.Checks)
@@ -83,7 +85,7 @@ defmodule MishkaAutomationWeb.EvalsEverySitePageTest do
     settled(view)
   end
 
-  # A whole trial of `suite` on the model "swift-one" of its own site, as its job leaves it.
+  # A whole trial of `suite` on the model `@model` of its own site, as its job leaves it.
   defp trial!(suite, passing) do
     row = tried_model!(suite.site_id)
 
@@ -107,24 +109,9 @@ defmodule MishkaAutomationWeb.EvalsEverySitePageTest do
 
   defp tried_model!(site_id) do
     actor = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site_id)
-    base = [actor: actor, tenant: site_id]
-    generate = &(&1 |> MishkaAutomation.Dev.Generator.generate())
-
-    provider =
-      [
-        name: "Swift",
-        slug: "swift",
-        kind: "openai_compatible",
-        base_url: "https://ai.example.com"
-      ]
-      |> Kernel.++(base)
-      |> MishkaAutomation.Dev.Generator.model_provider()
-      |> generate.()
-
-    [provider_id: provider.id, model_id: "swift-one", name: "swift-one", added_by_hand?: true]
-    |> Kernel.++(base)
-    |> MishkaAutomation.Dev.Generator.model()
-    |> generate.()
+    opts = [actor: actor, tenant: site_id]
+    %{models: %{@model => row}} = model_provider!("anthropic", [@model], opts)
+    row
   end
 
   describe "a master on All sites" do
@@ -188,7 +175,7 @@ defmodule MishkaAutomationWeb.EvalsEverySitePageTest do
       trial!(ctx.here, 1)
       trial!(ctx.there, 2)
 
-      assert %{models: [%{name: "swift-one"}], rows: [_one, _two] = rows} =
+      assert %{models: [%{name: @model}], rows: [_one, _two] = rows} =
                OnModel.matrix(ctx.master)
 
       assert Enum.sort(Enum.map(rows, & &1.suite.site.name)) ==

@@ -71,7 +71,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   alias MishkaGervaz.Table.Web.Live, as: Table
   alias MishkaGervaz.Toast
 
-  @table "evals-suites"
   @names [prefix: "es", filters: [:view, :q]]
   @views ~w(parts failing plugins workflows)
   @new_window "evals-new-window"
@@ -206,7 +205,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
   # before the last of them: it is read once more, in its order. The page has heard each of them by
   # now, so what it heard asks for no third read.
   def handle_async(:numbers, {:ok, {_made, numbers}}, socket) do
-    send_update(Table, id: @table, gervaz_refresh: true)
+    send_update(Table, id: Parts.table_id(socket.assigns.reader), gervaz_refresh: true)
     {:noreply, socket |> assign(:numbers, numbers) |> update(:heard, &%{&1 | table?: false})}
   end
 
@@ -228,7 +227,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
         {:ok, {heard, made, numbers, {full, fulls}, {matrix, trial}}},
         socket
       ) do
-    table(heard, made)
+    table(heard, made, Parts.table_id(socket.assigns.reader))
 
     new_socket =
       socket
@@ -253,12 +252,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
 
   defp tries(socket), do: socket
 
-  defp table(%{table?: true}, _made),
-    do: send_update(Table, id: @table, gervaz_refresh: true)
+  defp table(%{table?: true}, _made, table),
+    do: send_update(Table, id: table, gervaz_refresh: true)
 
-  defp table(heard, made) do
-    Table.touch(@table, Enum.to_list(heard.rows))
-    Table.touch(@table, Enum.to_list(heard.come) ++ made, slide_in: true)
+  defp table(heard, made, table) do
+    Table.touch(table, Enum.to_list(heard.rows))
+    Table.touch(table, Enum.to_list(heard.come) ++ made, slide_in: true)
   end
 
   defp refresh(socket, opts \\ []), do: Refresh.refresh(socket, &read_again/1, opts)
@@ -292,7 +291,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Evals.Index do
     do: {:noreply, read(socket)}
 
   def handle_event("retry", _params, socket) do
-    send_update(Table, id: @table, gervaz_refresh: true)
+    send_update(Table, id: Parts.table_id(socket.assigns.reader), gervaz_refresh: true)
     {:noreply, socket}
   end
 

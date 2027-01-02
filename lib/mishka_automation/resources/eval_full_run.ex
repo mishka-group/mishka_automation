@@ -143,12 +143,17 @@ defmodule MishkaAutomation.EvalFullRun do
     end
 
     read :master_newest_trial do
-      description "The newest trial of a model on the suites of any site, with its site: a master on All sites."
-      get? true
+      description "The newest trial of a model on the suites of each site that has one, the newest first, with its site: a master on All sites."
       multitenancy :bypass_all
       filter expr(why == "model")
       validate {TenantContext, require_master: true}
-      prepare build(sort: [inserted_at: :desc], limit: 1, load: [:site | @of_trial])
+
+      prepare build(
+                distinct: [:site_id],
+                distinct_sort: [inserted_at: :desc],
+                sort: [inserted_at: :desc],
+                load: [:site | @of_trial]
+              )
     end
 
     read :engine_read do

@@ -628,7 +628,7 @@ defmodule MishkaAutomationWeb.Evals.Parts do
       </div>
       <.live_component
         module={MishkaGervaz.Table.Web.Live}
-        id="evals-suites"
+        id={table_id(@user)}
         resource={EvalSuite}
         current_user={@user}
         url_state={@url_state}
@@ -642,6 +642,10 @@ defmodule MishkaAutomationWeb.Evals.Parts do
     </section>
     """
   end
+
+  @doc "The id of the table of suites as `user` reads it: another site's is another table."
+  @spec table_id(map()) :: String.t()
+  def table_id(%{site_id: site_id}), do: "evals-suites-#{site_id || "all"}"
 
   defp foot("failing", _counts, _numbers),
     do: gettext("Suites whose last run is under their own bar.")
