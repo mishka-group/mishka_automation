@@ -496,7 +496,7 @@ the step added up) and `card`.
   file to read: turns 1 to 3 are kept for the reads, `AI.Skills.turns/1`); a second miss takes `invalid`
   (extract), `unsure` (classify, when allowed) or fails the step.
 - **Words from outside** ([ADR 0100](adr/0100-words-from-outside-lower-rights.md)) reach every step of these as a reader of them sees them
-  (`MishkaAutomation.Guard.Clean`). Extract and Classify then read as `MishkaAutomation.Guard.Reader` says: with no pipe for `invalid`,
+  (`MishkaAutomation.Guard.Clean`, which also says when such a text is HTML and when it stays as it was typed). Extract and Classify then read as `MishkaAutomation.Guard.Reader` says: with no pipe for `invalid`,
   `unsure` or `refused` a person looks at the step, and their typed answers go on with no mark.
 - **A classify step's outcomes** are its labels: `c:MishkaAutomation.StepType.outcomes_of/1`,
   read through `StepType.outcomes/2` by the Definition's edge check, a try's stand-ins, the
@@ -1392,6 +1392,13 @@ A person says what they want about a workflow, and one message changes its draft
   (`Triggers.Events`, "Any way, or one action").
 - **A judgement needs a step that judges** (the skill): a start's "Only when" reads what is true as the
   event comes, so "hide the spam comments" starts on each comment and Classify decides.
+- **What it builds is whole** (`Builder.Whole`, ADR 0108): the draft all ops of one `workflows.apply` leave is judged
+  before any of it lands, for an outside agent too. A start that stands alone is joined to the one group nothing leads
+  to, and a new group with no step is left out; the answer names both under `mended`, and they are part of the same
+  undo step. A pipe to a new group with no step refuses the call. Two groups nothing leads to land as the Audit's
+  `unreached`, since one more pipe mends them, and the start is joined once one is left. `left` names what the person
+  should hear: an outcome that leads nowhere, a step that reads a whole webhook call. Only what the call brought
+  about counts, never a fault the draft had before.
 - **It says when a run waits**: something that starts by itself waits for a person at each step its
   level holds, every time: all of them at level 1, what reaches outside at level 2. The Audit's note `waits_each_time` says so with the way to change it, and an answer
   shows it under "What you do next". The assistant never raises a level.

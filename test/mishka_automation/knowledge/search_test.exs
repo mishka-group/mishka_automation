@@ -75,7 +75,12 @@ defmodule MishkaAutomation.Knowledge.SearchTest do
        ctx do
     [first, second, third] =
       for title <- ["Parcels", "Letters", "Boxes"],
-          do: note!(ctx.memory, title: title, text: "They leave in one day.", actor: ctx.admin)
+          do:
+            note!(ctx.memory,
+              title: title,
+              text: "# #{title}\n\nThey leave in one day.",
+              actor: ctx.admin
+            )
 
     for note <- [third, first, second], do: indexed!(ctx.site, note)
 

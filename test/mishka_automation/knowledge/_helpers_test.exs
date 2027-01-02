@@ -123,8 +123,8 @@ defmodule MishkaAutomation.Knowledge.HelpersTest do
 
       memory = memory!(ctx.site, actor: ctx.admin)
 
-      for title <- ["Refunds", "Returns"],
-          do: note!(memory, title: title, text: "Refunds take 14 days.", actor: ctx.admin)
+      for {title, days} <- [{"Refunds", 14}, {"Returns", 30}],
+          do: note!(memory, title: title, text: "Refunds take #{days} days.", actor: ctx.admin)
 
       index!(ctx.site)
       embed!(ctx.site)

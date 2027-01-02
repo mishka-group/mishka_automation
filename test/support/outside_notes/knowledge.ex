@@ -372,6 +372,32 @@ defmodule OutsideNotes.Knowledge.Parsers do
     do: {:reply, %{data | modules: modules ++ [OutsideNotes.Knowledge.OrgParser]}}
 end
 
+defmodule OutsideNotes.Knowledge.NoPriceTable do
+  @moduledoc "A cleaner: a captured page's table of prices that ended is left out."
+  use MishkaAutomation.Knowledge.Cleaner,
+    key: "outside_notes.no_price_table",
+    label: "Old price tables",
+    summary: "Leaves out a table of prices that ended."
+
+  @impl true
+  def clean(blocks, _context) do
+    {ended, kept} = Enum.split_with(blocks, &ended?/1)
+    {:ok, kept, Enum.map(ended, &%{block: &1, why: "a price table that ended"})}
+  end
+
+  defp ended?(%{type: :table, header: header}) when is_list(header), do: "Ended" in header
+  defp ended?(_block), do: false
+end
+
+defmodule OutsideNotes.Knowledge.Cleaners do
+  @moduledoc "Adds the cleaner of old price tables to Knowledge's capture, on `\"knowledge:cleaners\"`."
+  use MishkaInstaller.Event.Hook, event: "knowledge:cleaners", initial: %{priority: 50}
+
+  @impl true
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [OutsideNotes.Knowledge.NoPriceTable]}}
+end
+
 defmodule OutsideNotes.Knowledge.Chunkers do
   @moduledoc "Adds the cut by section to Knowledge's index, on `\"knowledge:chunkers\"`."
   use MishkaInstaller.Event.Hook, event: "knowledge:chunkers", initial: %{priority: 50}

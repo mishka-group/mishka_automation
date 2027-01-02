@@ -62,7 +62,12 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
 
   defp text(view, testid), do: view |> texts("[data-testid=#{testid}]") |> Enum.join(" ")
 
-  defp press(view, testid), do: view |> element("[data-testid=#{testid}]") |> render_click()
+  # Waits for what the press starts: the window of a change reads its record before it has a form.
+  defp press(view, testid) do
+    view |> element("[data-testid=#{testid}]") |> render_click()
+    settled(view)
+  end
+
   defp rows(view), do: texts(view, "[data-testid=bots-row] [data-role=name]")
 
   defp asked(ctx, text) do
@@ -362,7 +367,6 @@ defmodule MishkaAutomationWeb.BotsAdminTest do
 
       view |> form("[data-testid=bot-settings] form", typed) |> render_change()
       press(view, "bot-settings-discard")
-      settled(view)
       assert has_element?(view, "[data-testid=bot-settings] input[value='Desk bot']")
 
       view |> form("[data-testid=bot-settings] form", typed) |> render_submit()

@@ -21,7 +21,7 @@ defmodule MishkaAutomation.Dev.SpendSamples do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Budget, Workflow}
+  alias MishkaAutomation.{Budget, Usage, Workflow}
   alias MishkaAutomation.Dev.Generator
   alias MishkaCmsCore.Accounts.User
 
@@ -49,24 +49,12 @@ defmodule MishkaAutomation.Dev.SpendSamples do
     today = MishkaAutomation.Spend.today(site_id)
 
     workflows = workflows(site_id)
-
-    written =
-      for workflow <- workflows,
-          back <- 0..(@days - 1),
-          {call, place} <- Enum.with_index(@calls),
-          reduce: 0 do
-        count -> count + write(site_id, workflow, Date.add(today, -back), call, place)
-      end
-
-    long =
-      for {workflow, _share} <- Enum.zip(workflows, @shares), reduce: 0 do
-        count -> count + write_long(site_id, workflow, today)
-      end
+    written = write_missing(site_id, calls(workflows, today))
 
     budgets(site_id, master)
     person_budgets(site_id, master, workflows)
     row_budgets(site_id, master, workflows)
-    written + long
+    written
   end
 
   defp workflows(site_id) do
@@ -77,18 +65,30 @@ defmodule MishkaAutomation.Dev.SpendSamples do
     |> Ash.read!(tenant: site_id, authorize?: false)
   end
 
-  defp write(site_id, workflow, day, call, place) do
+  # Every call of the month, each as its key names it.
+  defp calls(workflows, today) do
+    daily =
+      for workflow <- workflows,
+          back <- 0..(@days - 1),
+          {call, place} <- Enum.with_index(@calls),
+          do: daily(workflow, Date.add(today, -back), call, place)
+
+    daily ++
+      for({workflow, _share} <- Enum.zip(workflows, @shares), do: long(workflow, today))
+  end
+
+  defp daily(workflow, day, call, place) do
     weight = rem(:erlang.phash2({workflow.id, day, place}), 5) + 1
     cost = Decimal.mult(Decimal.new("0.0125"), weight)
-    keep(site_id, workflow, "#{day}:#{place}", call, day: day, weight: weight, cost: cost)
+    entry(workflow, "#{day}:#{place}", call, day: day, weight: weight, cost: cost)
   end
 
-  defp write_long(site_id, workflow, today) do
+  defp long(workflow, today) do
     month = Calendar.strftime(today, "%Y-%m")
-    keep(site_id, workflow, "#{month}:long", @long, day: today, weight: 1, cost: @long_cost)
+    entry(workflow, "#{month}:long", @long, day: today, weight: 1, cost: @long_cost)
   end
 
-  defp keep(site_id, workflow, key, {kind, provider, model, job, tokens_in, tokens_out}, spent) do
+  defp entry(workflow, key, {kind, provider, model, job, tokens_in, tokens_out}, spent) do
     [
       key: "sample:#{workflow.id}:#{key}",
       workflow_id: workflow.id,
@@ -105,17 +105,34 @@ defmodule MishkaAutomation.Dev.SpendSamples do
       tokens_in: tokens_in * spent[:weight],
       tokens_out: tokens_out * spent[:weight],
       cost: spent[:cost],
-      cost_from: if(kind == :tool, do: :provider, else: :price_list),
-      tenant: site_id
+      cost_from: if(kind == :tool, do: :provider, else: :price_list)
     ]
-    |> Generator.usage()
-    |> Generator.generate()
-    |> Ash.Resource.get_metadata(:upsert_action)
-    |> case do
-      :update -> 0
-      _inserted -> 1
-    end
   end
+
+  # Writes the calls whose keys the site does not hold yet, in one transaction, not one each.
+  defp write_missing(site_id, calls) do
+    keys = Enum.map(calls, & &1[:key])
+
+    there =
+      Usage
+      |> Ash.Query.filter(key in ^keys)
+      |> Ash.Query.select([:key])
+      |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+      |> MapSet.new(& &1.key)
+
+    missing = Enum.reject(calls, &MapSet.member?(there, &1[:key]))
+
+    {:ok, written} =
+      Ash.transact(Usage, fn ->
+        Enum.each(missing, &keep(site_id, &1))
+        length(missing)
+      end)
+
+    written
+  end
+
+  defp keep(site_id, call),
+    do: (call ++ [tenant: site_id]) |> Generator.usage() |> Generator.generate()
 
   defp budgets(site_id, master) do
     there =

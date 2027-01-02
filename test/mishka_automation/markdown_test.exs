@@ -10,6 +10,8 @@ defmodule MishkaAutomation.MarkdownTest do
   # Not async: one test takes the native parser out of the server.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog, only: [capture_log: 1]
+
   alias MishkaAutomation.Markdown
 
   doctest Markdown
@@ -35,6 +37,7 @@ defmodule MishkaAutomation.MarkdownTest do
   test "the native parser reads unless the app env names another" do
     assert Markdown.parser() == :auto
     assert Markdown.module(:auto) == MDExNative
+    assert capture_log(fn -> Markdown.tell() end) == ""
 
     Application.put_env(:mishka_automation, Markdown, parser: :pure)
     on_exit(fn -> Application.delete_env(:mishka_automation, Markdown) end)
@@ -49,6 +52,9 @@ defmodule MishkaAutomation.MarkdownTest do
     for module <- [MDExNative, MDExNative.Native], do: {:code.purge(module), :code.delete(module)}
 
     assert Markdown.module(:auto) == MDExPure
+    assert Markdown.module(:native) == MDExPure
+    assert capture_log(fn -> Markdown.tell(:auto) end) =~ ~s(Add {:mdex_native, "~> 0.5"})
+    assert capture_log(fn -> Markdown.tell(:pure) end) == ""
     assert {:ok, %MDEx.Document{nodes: [%MDEx.Heading{}]}} = Markdown.parse("# Mugs")
   end
 

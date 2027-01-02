@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgePieceAdmin do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  require Ash.Query
+  alias MishkaAutomation.Knowledge.System.Postgres
 
   mishka_gervaz do
     table do
@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Resources.Fragments.KnowledgePieceAdmin do
 
           apply fn query, value, _assigns ->
             query
-            |> Ash.Query.filter(item.note_id == ^value)
+            |> Postgres.of_note(value)
             |> Ash.Query.sort(place: :asc)
           end
         end
