@@ -692,6 +692,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Evals.Page.CheckForm
     resource MishkaAutomation.Evals.Page.PackCheckForm
     resource MishkaAutomation.Evals.Page.PackForm
+    resource MishkaAutomation.Evals.Page.FullRunForm
     resource MishkaAutomation.Learning.PromptForm
     resource MishkaAutomation.Learning.ShadowForm
     resource MishkaAutomation.Learning.ShareForm

@@ -22,7 +22,9 @@ defmodule MishkaAutomationWeb.Control.SitePick do
   gone) changes nothing.
 
   With `told` the pick keeps nothing: the LiveView is sent `{:site_picked, site_id}`, nil for every
-  site, and narrows what it shows. `testid` names the pick on that page.
+  site, and narrows what it shows. `testid` names the pick on that page. A window that needs one site, such
+  as a tool's Try it, hands its own component as `told: {module, id}`, which is sent the pick as its
+  `site_picked`, and `every_site: false`, which leaves "All sites" out.
 
   The combobox's pushes (`relation_focus`, `relation_search`, `relation_load_more`,
   `relation_select`, `relation_close_dropdown`) come here.
@@ -52,7 +54,7 @@ defmodule MishkaAutomationWeb.Control.SitePick do
     new_socket =
       socket
       |> assign(open?: false, search: "", options: [], more?: false, loaded: 0)
-      |> assign(told: false, testid: "control-pick-site")
+      |> assign(told: false, every_site: true, testid: "control-pick-site")
 
     {:ok, new_socket}
   end
@@ -97,6 +99,12 @@ defmodule MishkaAutomationWeb.Control.SitePick do
     {:noreply, closed(socket)}
   end
 
+  def handle_event("relation_select", %{"id" => site}, %{assigns: %{told: {module, id}}} = socket)
+      when is_binary(site) do
+    with {:ok, _site} <- SiteState.get(site), do: send_update(module, id: id, site_picked: site)
+    {:noreply, closed(socket)}
+  end
+
   def handle_event("relation_select", %{"id" => site}, socket) when is_binary(site) do
     new_socket =
       case AdminSite.keep(socket.assigns.current_user, site) do
@@ -122,7 +130,7 @@ defmodule MishkaAutomationWeb.Control.SitePick do
 
     options =
       case {offset, term} do
-        {0, ""} -> [all() | found]
+        {0, ""} -> if socket.assigns.every_site, do: [all() | found], else: found
         {0, _typed} -> found
         _next -> socket.assigns.options ++ found
       end
@@ -137,6 +145,7 @@ defmodule MishkaAutomationWeb.Control.SitePick do
 
   defp all, do: {Page.all_sites(), AdminSite.all()}
 
+  defp picked(nil), do: []
   defp picked("all"), do: [all()]
 
   defp picked(site_id) do
@@ -158,7 +167,7 @@ defmodule MishkaAutomationWeb.Control.SitePick do
       options: assigns.options,
       value: assigns.chosen,
       selected_options: picked(assigns.chosen),
-      placeholder: Page.all_sites(),
+      placeholder: if(assigns.every_site, do: Page.all_sites(), else: gettext("Pick a site")),
       search: true,
       class: @field,
       has_more?: assigns.more?,

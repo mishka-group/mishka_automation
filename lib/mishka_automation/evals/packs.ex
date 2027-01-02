@@ -170,6 +170,14 @@ defmodule MishkaAutomation.Evals.Packs do
         do: {key, pack(key, nil)}
   end
 
+  @doc "Every pack a plugin brings, as it brings it (`brought/1`)."
+  @spec shipped() :: [t()]
+  def shipped do
+    keys = for module <- Plugins.all(:check_packs), do: Plugins.key(module)
+    packs = brought(keys)
+    Enum.map(keys, &packs[&1])
+  end
+
   @doc "The keys of the packs the lines `checks` name."
   @spec keys([map()]) :: [String.t()]
   def keys(checks),
@@ -545,10 +553,10 @@ defmodule MishkaAutomation.Evals.Packs do
   ## Who uses them
 
   @doc """
-  How many workflows of `site_id` that are not archived use each pack of `keys`, live or in their
-  draft: one query.
+  How many workflows of `site_id`, or of every site (nil), that are not archived use each pack of `keys`,
+  live or in their draft: one query.
   """
-  @spec used([String.t()], String.t()) :: %{String.t() => non_neg_integer()}
+  @spec used([String.t()], String.t() | nil) :: %{String.t() => non_neg_integer()}
   def used([], _site_id), do: %{}
 
   def used(keys, site_id) do
@@ -556,10 +564,10 @@ defmodule MishkaAutomation.Evals.Packs do
       for {key, index} <- Enum.with_index(keys),
           do: {Reads.key(:pack, index), :count, query: using(Workflow, key)}
 
+    {workflows, opts} = Reads.system(Workflow, site_id, :read_any)
+
     counts =
-      Workflow
-      |> Ash.Query.filter(is_nil(archived_at))
-      |> Ash.aggregate!(aggregates, tenant: site_id, authorize?: false)
+      workflows |> Ash.Query.filter(is_nil(archived_at)) |> Ash.aggregate!(aggregates, opts)
 
     for {key, index} <- Enum.with_index(keys),
         into: %{},

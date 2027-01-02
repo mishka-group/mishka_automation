@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
 
   ## Test ids
 
-  `checks-finding-drawer` (`data-seen`), `checks-finding-gone`, `checks-finding-seen`,
+  `checks-finding-drawer` (`data-seen`), `checks-finding-gone`, `checks-finding-seen`, `checks-finding-site`,
   `checks-finding-to-<check|pack|workflow|step|run|of-run>`, `checks-finding-why`, `checks-finding-note`,
   `checks-finding-rounds` with each `checks-finding-round`, `checks-finding-example`,
   `checks-finding-make-example`, `checks-finding-run`, `checks-finding-know`, `checks-finding-ask`, `checks-finding-block`.
@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
   alias MishkaAutomation.Evals.Packs
   alias MishkaAutomation.Finding
   alias MishkaAutomationWeb.Checks.{Section, Words}
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Helpers, Routes, UIAdapter}
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.Windows
@@ -125,6 +125,11 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
         </span>
         <Components.chip testid="checks-finding-seen">{seen(@finding)}</Components.chip>
         <Components.chip :if={@finding.security}>{gettext("Security: two people")}</Components.chip>
+        <Components.site_label
+          :if={@finding.site_id != @context.site_id}
+          name={Helpers.site_name(@finding)}
+          testid="checks-finding-site"
+        />
       </div>
       <Components.drawer_section title={gettext("The finding")}>
         <Components.drawer_rows rows={rows(@finding, @context, @may?)} />
@@ -283,19 +288,20 @@ defmodule MishkaAutomationWeb.Checks.FindingDrawer do
     """
   end
 
-  # A pack is one site's, so on All sites its drawer does not open.
-  defp to_check(%{asked_in: asked_in}, %{all_sites: false}) do
+  # Its check and its pack as its own site has them.
+  defp to_check(%{asked_in: asked_in} = finding, context) do
     with "" <> entry <- Packs.first_entry(asked_in),
          {pack, id} <- Packs.of_entry(entry),
-         do: Section.tab_path("checks", %{"pack" => pack, "check" => id})
+         do: to_checks(finding, context, %{"pack" => pack, "check" => id})
   end
 
-  defp to_check(_finding, _context), do: nil
-
-  defp to_pack(%{pack: "" <> key}, %{all_sites: false}),
-    do: Section.tab_path("checks", %{"pack" => key})
+  defp to_pack(%{pack: "" <> key} = finding, context),
+    do: to_checks(finding, context, %{"pack" => key})
 
   defp to_pack(_own, _context), do: nil
+
+  defp to_checks(%{site_id: site_id}, context, names),
+    do: Section.tab_path(context, "checks", Map.merge(Section.at(context, site_id), names))
 
   # Whether its work is still there to be checked again: a record, or a run that goes on.
   defp stands?(%{state: :over}), do: false
