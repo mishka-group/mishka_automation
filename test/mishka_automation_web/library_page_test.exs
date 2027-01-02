@@ -54,6 +54,20 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     %{opts: opts, site_conn: log_in(build_conn_for_host(), admin)}
   end
 
+  # A workflow whose one step calls the tool that makes a project.
+  defp makes_projects do
+    step = %{
+      "id" => "use",
+      "group" => "main",
+      "type" => "cms.tool_call",
+      "name" => "Make one",
+      "retry" => %{"max_attempts" => 1},
+      "settings" => %{"tool" => @create, "args" => %{"name" => "Made"}}
+    }
+
+    "Makes projects" |> draft([]) |> Map.put("steps", [step])
+  end
+
   defp draft(name, types) do
     %{
       "meta" => %{"name" => name},
@@ -568,20 +582,11 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
          ctx do
       {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)
 
-      tool_step = %{
-        "id" => "use",
-        "group" => "main",
-        "type" => "cms.tool_call",
-        "name" => "Make one",
-        "retry" => %{"max_attempts" => 1},
-        "settings" => %{"tool" => @create, "args" => %{"name" => "Made"}}
-      }
-
       workflow =
         published_workflow!(
           %{
             project_id: ctx.project.id,
-            draft: Map.put(draft("Makes projects", []), "steps", [tool_step])
+            draft: makes_projects()
           },
           ctx.opts
         )
@@ -784,6 +789,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       %{
         master: master,
+        there: {project.id, opts},
         other: other,
         master_conn: log_in(build_conn_for_host(), master),
         site: site
@@ -801,11 +807,11 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
 
     test "on All sites counts every site, and a choice is the default of every site", ctx do
+      {project, opts} = ctx.there
+      published_workflow!(%{project_id: project, draft: makes_projects()}, opts)
       {:ok, view, _html} = open(ctx.master_conn, @path <> "?q=automation_test")
       assert unmarked(used(view, "http")) =~ "2 workflows"
-      # A tool's use is one site's: on All sites it is not counted, never "Not used yet".
-      assert cell(view, @create, "used") == "—"
-      refute has_element?(view, "[data-testid=library-tool-unused]")
+      assert cell(view, @create, "used") == "1 workflow"
 
       view
       |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-ask]))

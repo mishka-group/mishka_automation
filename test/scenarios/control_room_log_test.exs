@@ -107,7 +107,12 @@ defmodule MishkaAutomation.Scenarios.ControlRoomLogTest do
     view = open(ctx, @path <> "?trace=#{run.id}")
     span = &"a[href='#{&2}'] [data-testid=control-span][data-kind=#{&1}]"
 
-    assert has_element?(view, span.("ai", Routes.provider_path(ctx.provider.slug)), "agent-model")
+    assert has_element?(
+             view,
+             span.("ai", Routes.provider_path(ctx.provider.slug, nil, ctx.site.id)),
+             "agent-model"
+           )
+
     assert has_element?(view, span.("tool", Routes.tool_path(@read, nil, ctx.site.id)), @read)
     assert has_element?(view, span.("check", Routes.findings_path(workflow.id)))
     # Two answers of the model and one tool.
@@ -122,7 +127,11 @@ defmodule MishkaAutomation.Scenarios.ControlRoomLogTest do
     model = row.("model_call")
     assert has_element?(view, model, "Tokens in")
     assert has_element?(view, model, "316")
-    assert has_element?(view, model <> " a[href='#{Routes.provider_path(ctx.provider.slug)}']")
+
+    assert has_element?(
+             view,
+             model <> " a[href='#{Routes.provider_path(ctx.provider.slug, nil, ctx.site.id)}']"
+           )
 
     tool = row.("tool_called")
     assert has_element?(view, tool <> "[data-source=tool]", @read)

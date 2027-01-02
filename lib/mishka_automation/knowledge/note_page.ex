@@ -40,11 +40,12 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   @reads_shown 20
 
   @doc """
-  The note `id` as `actor` reads it on their site: `{:ok, note}`, `{:error, :pick_site}` for a
-  master on All sites, or `{:error, :not_here}` for a wrong id or one of another site.
+  The note `id` as `actor` reads it on their site: `{:ok, note}`, or `{:error, :not_here}` for a wrong id
+  or one of another site. A master's page works in the note's own site (`MishkaAutomationWeb.RecordSite`),
+  so one with no site has no note here.
   """
-  @spec note(map(), String.t()) :: {:ok, KnowledgeNote.t()} | {:error, :pick_site | :not_here}
-  def note(%{site_id: nil}, _id), do: {:error, :pick_site}
+  @spec note(map(), String.t()) :: {:ok, KnowledgeNote.t()} | {:error, :not_here}
+  def note(%{site_id: nil}, _id), do: {:error, :not_here}
 
   def note(actor, id) do
     with {:ok, _uuid} <- Ecto.UUID.cast(id),

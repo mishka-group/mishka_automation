@@ -480,8 +480,14 @@ defmodule MishkaAutomationWeb.HubRealTest do
       drawer = text(view, "[data-testid=hub-drawer-oauth]")
       assert drawer =~ "Agents may register themselves Off"
       assert drawer =~ "Agents registered on this site 0"
-      assert has_element?(view, "#hub-oauth-agents [data-testid=hub-client-row]", "Desk agent")
-      refute has_element?(view, "#hub-oauth-agents [data-testid=hub-client-row]", "ci-read")
+
+      assert has_element?(
+               view,
+               "[id^=hub-oauth-agents-] [data-testid=hub-client-row]",
+               "Desk agent"
+             )
+
+      refute has_element?(view, "[id^=hub-oauth-agents-] [data-testid=hub-client-row]", "ci-read")
     end
 
     test "Per-user sign-ins lists the servers each person signs in at, with how many did", ctx do

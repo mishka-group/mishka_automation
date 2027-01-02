@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   ## Test ids
 
   `automation-knowledge-note-page`, `knowledge-note-head-<key>`, `knowledge-note-not-here`,
-  `knowledge-note-pick-site`, `knowledge-note-state`, `knowledge-note-edit-window`,
+  `knowledge-note-state`, `knowledge-note-edit-window`,
   `knowledge-note-edit-save`, `knowledge-note-move-window`, `knowledge-note-move-save`,
   `knowledge-note-version-drawer`; the tabs' own in `MishkaAutomationWeb.Knowledge.NoteTabs`.
   """
@@ -331,11 +331,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   def render(%{note: nil} = assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="automation-knowledge-note-page">
-      <Components.banner :if={@missing == :pick_site} tone={:info} testid="knowledge-note-pick-site">
-        {gettext("A note is one site's. Pick its site in the head to open it.")}
-      </Components.banner>
       <RecordPage.not_here
-        :if={@missing == :not_here}
+        :if={@missing}
         title={gettext("This note is not here")}
         text={gettext("It may belong to another site, or the address may be wrong.")}
         back={gettext("Back to Knowledge")}

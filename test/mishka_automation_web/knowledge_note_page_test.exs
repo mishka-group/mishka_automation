@@ -247,11 +247,15 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     end
   end
 
-  test "a master on All sites is asked to pick the note's site", ctx do
+  test "a master on All sites opens the note, which says whose it is", ctx do
     note = note!(ctx, title: "Refund policy")
     :ok = MishkaCmsCore.Accounts.AdminSite.keep(ctx.master, "all")
     {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, note)
-    assert has_element?(view, "[data-testid=knowledge-note-pick-site]")
+    assert has_element?(view, "[data-testid=automation-knowledge-note-page]", "Refund policy")
+    assert has_element?(view, "[data-role=site-label]", ctx.site.name)
+
+    {:ok, view, _html} = open_knowledge(ctx.master_conn, :note, %{note | id: Ash.UUID.generate()})
+    assert has_element?(view, "[data-testid=knowledge-note-not-here]")
   end
 
   test "Back to another tab asks over a typed edit", ctx do

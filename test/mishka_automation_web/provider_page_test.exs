@@ -876,7 +876,7 @@ defmodule MishkaAutomationWeb.ProviderPageTest do
         # The first server's page leads there too, and the page says that this is one more.
         one = open(ctx.conn, first)
         one |> element("a[data-testid=provider-another]") |> render_click()
-        assert_redirect(one, Routes.provider_path("local"))
+        assert_redirect(one, Routes.provider_path("local", nil, ctx.site.id))
 
         view = open(ctx.conn, "local")
         assert text(view, "[data-testid=provider-state]") == "Not connected"

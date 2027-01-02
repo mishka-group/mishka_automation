@@ -731,7 +731,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       %{anthropic: anthropic, openai: openai}
     end
 
-    test "draws it for a site admin; a master on All sites is asked to pick a site", ctx do
+    test "draws it for a site admin, and for a master on All sites with its site", ctx do
       {:ok, view, _html} =
         live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("anthropic"))
 
@@ -739,7 +739,8 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert has_element?(view, "[data-testid=provider-state]", "Connected")
 
       {:ok, view, _html} = live(ctx.conn, MishkaAutomationWeb.Routes.provider_path("anthropic"))
-      assert render(view) |> unmarked() =~ "Pick a site in the top bar"
+      assert has_element?(view, "[data-testid=provider-page] h1", "Anthropic")
+      assert has_element?(view, "[data-testid=provider-site]", ctx.site.name)
 
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("nope"))
       refute has_element?(view, "[data-testid=provider-stats]")

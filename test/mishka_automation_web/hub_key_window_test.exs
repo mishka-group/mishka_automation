@@ -146,7 +146,8 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
       assert user_id == staff.id
     end
 
-    test "a master on All sites finds the Site the MCP's own, and a save keeps it", ctx do
+    test "a master on All sites makes the key on the MCP's own site, whatever a form names",
+         ctx do
       mcp!(ctx, :staff)
       other = create_site!()
       master = MishkaCmsCore.Test.Admin.create_admin(unique_email("all-sites"))
@@ -158,11 +159,8 @@ defmodule MishkaAutomationWeb.HubKeyWindowTest do
       view |> element("[data-testid=hub-mcp-new-key]") |> render_click()
       render_async(view)
 
-      assert has_element?(
-               view,
-               "[id^=search-select-hub-key-form][id$=-site_id] input[role=combobox][disabled]"
-             )
-
+      refute has_element?(view, "[id^=search-select-hub-key-form][id$=-site_id]")
+      assert has_element?(view, "[data-role=site-label]", ctx.site.name)
       save(view, "master-popon", %{"site_id" => other.id, "group" => "all"})
 
       assert %HubClient{group: "popon", site_id: site_id} = key_named(ctx, "master-popon")

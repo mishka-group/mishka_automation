@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Coding.JobPageTest do
             {"house-style", "House style, version 1"},
             {"short-words", "Short words, version 1"}
           ] do
-        chip = "[data-testid=job-facts] [data-testid=job-skill][href$='/skills/#{slug}']"
+        chip = "[data-testid=job-facts] [data-testid=job-skill][href*='/skills/#{slug}?site=']"
         assert view |> element(chip) |> render() |> unmarked() =~ said
       end
 

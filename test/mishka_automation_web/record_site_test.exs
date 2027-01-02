@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.RecordSiteTest do
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaAutomation.Test.StandInRunner, only: [ready_machine!: 2]
+  import MishkaAutomationWeb.Overview.Parts, only: [number: 1]
   import MishkaCmsCore.Test.Admin
   import Phoenix.LiveViewTest, except: [open_browser: 1]
 
@@ -178,7 +179,7 @@ defmodule MishkaAutomationWeb.RecordSiteTest do
     opens(ctx, Routes.provider_path(provider.slug), "Our Claude")
     opens(ctx, Routes.person_path(ctx.admin.id), People.display(ctx.admin))
     opens(ctx, Routes.tool_path("outside:issues:list_issues"), "Lists open issues.")
-    opens(ctx, Routes.control_path(trace: run.id), "Run ##{run.number} · Asks")
+    opens(ctx, Routes.control_path(trace: run.id), "Run ##{number(run.number)} · Asks")
 
     :ok = AdminSite.keep(ctx.master, ctx.other.id)
     view = open(ctx.conn, Routes.decisions_path(card.id))

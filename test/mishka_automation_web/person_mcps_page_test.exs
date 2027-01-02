@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.PersonMcpsPageTest do
     view = open_tab(ctx.master_conn, ctx.staff)
 
     assert keys(view) == ["desk", "lobby"]
-    assert has_element?(view, row("desk") <> " [data-testid=person-mcp-site]", ctx.site.name)
+    assert has_element?(view, "[data-role=site-label]", ctx.site.name)
   end
 
   test "a master's own page says a master may use every MCP", ctx do

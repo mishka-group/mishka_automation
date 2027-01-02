@@ -97,13 +97,14 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
            )
   end
 
-  test "a master saves it on the workflow's site, named in the form's Site field", ctx do
+  test "a master saves it on the workflow's site, which the page names", ctx do
     {:ok, view, _html} =
       live(ctx.conn, "/admin/dashboard/automation/workflows/#{ctx.workflow.id}")
 
     view |> element("[data-testid=workflow-menu-save_template]") |> render_click()
     refute render(view) =~ "Every site of this install"
-    assert has_element?(view, "#workflow-save-template-0-form", "Site")
+    assert has_element?(view, "#workflow-save-template-0-form")
+    assert has_element?(view, "[data-role=site-label]", ctx.site.name)
 
     view
     |> element("#workflow-save-template-0-form")

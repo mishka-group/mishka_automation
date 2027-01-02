@@ -1262,7 +1262,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
             assert(
               has_element?(
                 view,
-                "[data-testid=uses-skills] [data-testid=uses-chip][href$='/skills/#{skill}']",
+                "[data-testid=uses-skills] [data-testid=uses-chip][href*='/skills/#{skill}?site=']",
                 skill
               )
             )

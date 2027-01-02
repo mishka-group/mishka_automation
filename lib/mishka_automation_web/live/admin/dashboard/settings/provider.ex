@@ -1161,11 +1161,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     do:
       push_patch(socket,
         to:
-          RecordPage.tab_path(
-            Routes.provider_path(slug),
-            socket.assigns.params,
-            socket.assigns.params["tab"]
-          )
+          Routes.provider_path(slug, socket.assigns.params["tab"], socket.assigns.params["site"])
       )
 
   @impl true

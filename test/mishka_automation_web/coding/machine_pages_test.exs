@@ -684,7 +684,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
     machine = paired!(ctx)
     AdminSite.keep(ctx.master, "all")
 
-    for {conn, more} <- [{ctx.conn, ""}, {ctx.master_conn, " · #{ctx.site.name}"}] do
+    for conn <- [ctx.conn, ctx.master_conn] do
       view = open(conn, Routes.machine_path(machine.id, "settings"))
       picker = "[data-testid=machine-settings] [id$=-project_ids]"
 
@@ -702,7 +702,7 @@ defmodule MishkaAutomationWeb.Coding.MachinePagesTest do
         |> LazyHTML.query("[role=option]")
         |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
-      assert offered == for(name <- ["Shop", "General", "General (2)"], do: name <> more)
+      assert offered == ["Shop", "General", "General (2)"]
     end
   end
 

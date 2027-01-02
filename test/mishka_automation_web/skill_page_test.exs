@@ -497,8 +497,12 @@ defmodule MishkaAutomationWeb.SkillPageTest do
       refute ctx.master_conn |> page(nil, "tone") |> has_element?("[data-testid=skill-write]")
     end
 
-    test "a master on All sites is asked whose, then changes it as that site's admin", ctx do
+    test "a master on All sites is asked whose when two sites have it, then changes it as that site's admin",
+         ctx do
       live!(ctx, skill!(ctx))
+      other = create_site!()
+      theirs = create_user_with_permissions!(["*"], site_id: other.id)
+      skill!(ctx, "house-style", actor: theirs, tenant: other.id)
       {:ok, view, _html} = live(ctx.master_conn, Routes.skill_path("house-style"))
       assert words(view, "skill-which-site") =~ ctx.site.name
 

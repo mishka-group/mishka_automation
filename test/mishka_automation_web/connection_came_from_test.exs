@@ -168,7 +168,8 @@ defmodule MishkaAutomationWeb.ConnectionCameFromTest do
       |> LazyHTML.query("[data-testid=provider-key-row]")
       |> LazyHTML.attribute("href")
 
-    assert hrefs == Enum.map(keys, &Routes.connection_path(&1, from: "provider:anthropic"))
+    assert hrefs ==
+             Enum.map(keys, &Routes.connection_path(&1, site: true, from: "provider:anthropic"))
 
     {:ok, view, _html} = live(ctx.site_conn, hd(hrefs))
     assert picks(view) == [{"Anthropic key", ["true"]}, {"Anthropic key 2", ["false"]}]

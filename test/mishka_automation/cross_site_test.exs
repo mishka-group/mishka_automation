@@ -1301,7 +1301,14 @@ defmodule MishkaAutomation.CrossSiteTest do
   defp assert_master_reads(resource, action, world, master) do
     given = args(resource, action, world, :required)
     site_twin = site_twin(resource, action)
-    assert {:ok, shown} = read(resource, site_twin, given, world.opts)
+
+    taken =
+      Map.take(
+        given,
+        Enum.map(Ash.Resource.Info.action(resource, site_twin).arguments, & &1.name)
+      )
+
+    assert {:ok, shown} = read(resource, site_twin, taken, world.opts)
     assert {:ok, all} = read(resource, action.name, given, actor: master)
 
     assert MapSet.subset?(keys(shown), keys(all)),
