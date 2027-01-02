@@ -235,7 +235,7 @@ defmodule MishkaAutomationWeb.EvalsEverySitePageTest do
       end
 
       {{_trial, %{rows: rows}, _numbers}, on_five} = queries(reads)
-      assert length(rows) == 5
+      assert [_one, _two, _three, _four, _five] = rows
       assert on_five == on_two
     end
   end
