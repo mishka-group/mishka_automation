@@ -610,7 +610,8 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   def piece_states(pieces) do
     site_ids = pieces |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
     spaces = live_of(site_ids)
-    embedded = embedded_of(pieces, for({_site_id, %{id: id}} <- spaces, do: id), site_ids)
+    space_ids = for {_site_id, %{id: id}} <- spaces, do: id
+    embedded = pieces |> embedded_of(space_ids, site_ids) |> MapSet.new()
 
     Map.new(pieces, fn {site_id, piece_id} ->
       cond do
@@ -625,7 +626,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
   defp live_of([]), do: %{}
   defp live_of(_several), do: Map.new(Spaces.every_live(), &{&1.site_id, &1})
 
-  defp embedded_of(_pieces, [], _site_ids), do: MapSet.new()
+  defp embedded_of(_pieces, [], _site_ids), do: []
 
   defp embedded_of(pieces, space_ids, site_ids) do
     piece_ids = Enum.map(pieces, &elem(&1, 1))
@@ -636,7 +637,7 @@ defmodule MishkaAutomation.Knowledge.Embedding do
     |> Ash.Query.filter(space_id in ^space_ids and piece_id in ^piece_ids)
     |> Ash.Query.select([:piece_id])
     |> Ash.read!(page: false)
-    |> MapSet.new(& &1.piece_id)
+    |> Enum.map(& &1.piece_id)
   end
 
   @doc """
