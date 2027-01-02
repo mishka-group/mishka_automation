@@ -18,6 +18,13 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   adds the workflow's `draft_revision` as `stamp` (one read of one column). A document is answered with
   each step's icon and line as the canvas draws them now (`MishkaAutomationWeb.Builder.Nodes.face/1`).
 
+  ## The whole it leaves
+
+  Before an `:apply` lands, the draft all its ops leave together is judged
+  (`MishkaAutomation.Builder.Whole`, #446), for every agent: what has one right answer is mended, in the
+  same undo step, and told under `mended`; what has none refuses the call. `left` says what the person
+  should hear of a draft that is right as it is.
+
   ## The site's assistant
 
   A call that comes from a run started for an answer of the assistant
@@ -49,7 +56,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.AssistantMessage
   alias MishkaAutomation.Builder.{AgentOp, AnswerFix, Changed, Door, Finds, Publishing}
-  alias MishkaAutomation.Builder.{Refused, Room, Trial}
+  alias MishkaAutomation.Builder.{Refused, Room, Trial, Whole}
   alias MishkaAutomation.Hub.Error
   alias MishkaAutomation.People
   alias MishkaAutomation.Shapes
@@ -265,9 +272,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     |> Ash.Changeset.for_update(
       :landed,
       %{
-        changed:
-          Enum.map(made, &Changed.words(&1.op, &1.before, &1.after)) ++
-            Enum.map(finds, & &1.said),
+        changed: Enum.map(made, &words/1) ++ Enum.map(finds, & &1.said),
         parts:
           Enum.map(made, &Changed.part(&1.op, &1.before, &1.after)) ++
             Enum.map(finds, &%{"step" => &1.step, "finds" => true}),
@@ -291,8 +296,10 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   defp applied_as(%{id: id, ops: ops, label: label, dry_run: dry_run?}, call) do
     with {:ok, read} <- builder(:read_kind, %{id: id}, call),
          {:ok, graph} <- Graph.builder(read.document),
-         {:ok, made} <- translated(ops, graph, ctx(id, call)),
-         :ok <- changing(made),
+         {:ok, sent} <- translated(ops, graph, ctx(id, call)),
+         :ok <- changing(sent),
+         {:ok, mended, open} <- whole(sent, graph, ctx(id, call)),
+         made = sent ++ mended,
          :ok <- only_reads(made, AnswerFix.of(call.answer)),
          graph_ops = Enum.flat_map(made, & &1.graph_ops) ++ Room.places(graph, left(made, graph)),
          {:ok, landed} <-
@@ -304,9 +311,28 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
        landed
        |> as_drawn()
        |> named_change()
-       |> Map.merge(if(finds == [], do: %{}, else: %{finds: finds}))}
+       |> Map.merge(said(mended: Enum.map(mended, &words/1), left: open, finds: finds))}
     end
   end
+
+  defp said(parts), do: parts |> Enum.reject(&match?({_key, []}, &1)) |> Map.new()
+
+  # The ops that make the whole of them right, made as the agent's own are.
+  defp whole(sent, graph, ctx) do
+    later = left(sent, graph)
+
+    with {:ok, %{ops: ops, left: open}} <- Whole.judge(graph, later),
+         {:ok, mended} <- translated(ops, later, ctx) do
+      {:ok, mended, open}
+    else
+      {:error, sentences} -> {:error, Enum.map(sentences, &refusal/1)}
+    end
+  end
+
+  defp refusal("" <> sentence), do: :ops |> invalid(sentence) |> elem(1)
+  defp refusal(refused), do: refused
+
+  defp words(%{op: op, before: before, after: later}), do: Changed.words(op, before, later)
 
   # A fix of a changed answer reads it another way and does nothing else. What a real call wanted beyond
   # it is kept for the person; a dry run only asked.
@@ -317,7 +343,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
     |> Enum.reject(
       &AnswerFix.Reads.only?(Document.to_draft(&1.before), Document.to_draft(&1.after), step)
     )
-    |> Enum.map(&Changed.words(&1.op, &1.before, &1.after))
+    |> Enum.map(&words/1)
     |> case do
       [] -> :ok
       changes -> {:apart, changes}
@@ -495,7 +521,7 @@ defmodule MishkaAutomation.Resources.Actions.BuilderAgent do
   defp named(%{} = raw) do
     setup = given(raw, :setup)
 
-    for(key <- [:step, :group, :from, :to, :pipe], do: given(raw, key))
+    for(key <- [:step, :group, :after, :from, :to, :pipe], do: given(raw, key))
     |> Kernel.++([if(is_map(setup), do: given(setup, :parent))])
     |> Enum.reject(&is_nil/1)
   end

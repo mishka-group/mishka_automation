@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
 
   | `op` | Needs | Takes | Made by |
   |---|---|---|---|
-  | `add_step` | `type`, `group` | `id`, `name`, `settings`, `after` | the library's `MishkaAutomationWeb.Builder.Document.new_node/3`, `settings` built with the type's settings |
+  | `add_step` | `type` | `group`, `id`, `name`, `settings`, `after` | the library's `MishkaAutomationWeb.Builder.Document.new_node/3`, `settings` built with the type's settings |
   | `set_up_step` | `step` | `settings`, `setup` | the type's settings (`MishkaAutomation.Workflow.Definition.build_step/1`); `setup` is the Guard (`MishkaAutomation.Builder.StepGuard`: `timeout_seconds`, `attempts`, `fallback`, `review`) |
   | `rename_step` | `step`, `name` | | `MishkaAutomation.Builder.Rename` |
   | `move_step` | `step`, `group` | `after` | `MishkaAutomation.Builder.MoveStep` |
@@ -29,9 +29,10 @@ defmodule MishkaAutomation.Builder.AgentOp do
   | `set_inputs` | `fields` | | `MishkaAutomation.Builder.WorkflowInputs`, the shape checked by `MishkaAutomation.Schema.builder/1` |
 
   `after` names the step or the inner group a new or moved step runs just after, in the group it goes
-  to; without it the step goes last. The longer name of a new part is cut at a word to what the
-  canvas's form takes, and a pipe said from the last step of a group, or to the first of one, is the
-  group's.
+  to; without it the step goes last. A new step that names no group goes to the one of its `after`, or to
+  the start's own while no other group holds a step; where it could be one of several it is asked for.
+  The longer name of a new part is cut at a word to what the canvas's form takes, and a pipe said from
+  the last step of a group, or to the first of one, is the group's.
 
   A key an op does not take is refused by name, so an agent never sends a value it believes was
   kept. A step's settings must build: a person may leave a step half set up while typing, an
@@ -53,13 +54,13 @@ defmodule MishkaAutomation.Builder.AgentOp do
   alias MishkaAutomation.{Plugins, Shapes}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.{Condition, ForEach}
-  alias MishkaAutomation.Workflow.{Answerers, Definition}
+  alias MishkaAutomation.Workflow.{Answerers, Definition, Draft}
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op, as: GraphOp
 
   @takes %{
-    "add_step" => {~w(type group), ~w(id name settings after)},
+    "add_step" => {~w(type), ~w(group id name settings after)},
     "set_up_step" => {~w(step), ~w(settings setup)},
     "rename_step" => {~w(step name), []},
     "move_step" => {~w(step group), ~w(after)},
@@ -285,7 +286,7 @@ defmodule MishkaAutomation.Builder.AgentOp do
   """
   @spec graph_ops(t() | map(), map(), map()) :: {:ok, [map()]} | {:error, {atom(), String.t()}}
   def graph_ops(%{op: "add_step"} = op, document, ctx) do
-    with {:ok, group} <- container(document, op.group, :group),
+    with {:ok, group} <- home(document, op),
          {:ok, item} <- new_step(op, document, ctx),
          {:ok, item} <- named(item, fitting(op), "step"),
          {:ok, item} <- settled(item, op.settings, document),
@@ -405,6 +406,41 @@ defmodule MishkaAutomation.Builder.AgentOp do
          inputs = WorkflowInputs.from_rows(rows, WorkflowInputs.of(document)),
          :ok <- input_shape(inputs) do
       {:ok, WorkflowInputs.op(document, inputs)}
+    end
+  end
+
+  # The group of a new step: the one it names, else the one of the part it goes after, else the start's
+  # own, unless another group holds steps already.
+  defp home(document, %{group: "" <> group}), do: container(document, group, :group)
+
+  defp home(document, %{after: "" <> member}) do
+    group = Enum.find(document.containers, &(Helpers.field(&1, :id) == member))
+
+    case group && Helpers.field(group, :parent) do
+      nil ->
+        with {:ok, node} <- step(document, member), do: {:ok, Helpers.field(node, :container)}
+
+      parent ->
+        {:ok, parent}
+    end
+  end
+
+  defp home(document, _no_place) do
+    draft = Document.to_draft(document)
+    start = draft |> Draft.starts() |> hd() |> Map.fetch!(:group)
+
+    case draft["steps"] |> Enum.map(& &1["group"]) |> Enum.uniq() do
+      used when is_binary(start) and used in [[], [start]] ->
+        {:ok, start}
+
+      _elsewhere ->
+        groups = Enum.map_join(document.containers, ", ", &Helpers.field(&1, :id))
+
+        {:error,
+         {:group,
+          plain("default", gettext_noop("Say the group of this step, one of {$groups}."),
+            groups: groups
+          )}}
     end
   end
 

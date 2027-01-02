@@ -18,13 +18,13 @@ defmodule MishkaAutomation.AI.Skill.BuildingWorkflow do
   name: building-a-workflow
   description: A person asks for a workflow, or for a change of one, in their own words.
   ---
-  1. Read the draft with workflows.read_graph. Keep what is there unless the person asks otherwise. An empty group is there to be used.
+  1. Read the draft with workflows.read_graph. Keep what is there unless the person asks otherwise. An empty group is there to be used: an add_step without group puts the first steps in the start.
   2. Find what to build from with workflows.step_types: first a few English words for the whole wish at once. Its "every" names all the types, "left_out" the ones with no room here, and a list with choices_in_all shows only the choices your words fit: ask once more with the keys of the ones you still need, such as "ai.generate cms.notify". Use only types it answered in step_types, with only the settings it answered. What two searches did not find, such as a shop's orders on a site with no shop, is not there: stop looking, build the rest of the wish without it, and say in your last words what this site cannot do and what a person does in its place.
   3. Prefer a step made for the work over a call of a CMS tool, and a CMS tool over a web request.
   4. Send every op in one workflows.apply, in order. An op may use the group or step ids an earlier op of the same call made. A dry_run first is not needed.
   5. If it refuses ops, nothing of that call landed. Mend every field it names and send all the ops again.
   6. "finds" in its answer says how many of the site's records a filter keeps now, and says it to the person too. When it keeps none, "fields" says in how many records each field is empty: mend the filter when it was wrong, and else tell the person that nothing matches today.
-  7. Its answer holds the problems left. Mend the ones you can with one more workflows.apply. Run workflows.check only when you changed nothing.
+  7. "mended" in its answer says what was put right beside your ops. Say each sentence of "left" to the person in your own words. Its answer holds the problems left. Mend the ones you can with one more workflows.apply. Run workflows.check only when you changed nothing.
 
   Rules
   - Steps of one group run one after another. Add a group and a pipe only for a branch, a loop or work side by side.

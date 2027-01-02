@@ -997,6 +997,34 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Map.new(fn {start, line} -> {start.key, line} end)
   end
 
+  @doc """
+  What a stored draft's main start leads to when nothing shows it: nil when its group holds a step or a
+  pipe leaves it, and when the draft has no step at all. Else the `start` group, the group a run `begins`
+  in all the same (`compile/2` takes the first that holds a step), and the top-level groups nothing leads
+  to (`unled`), in the draft's order. A pipe that goes back to an earlier group leads to nothing new.
+  """
+  @spec alone(map()) :: %{start: String.t(), begins: String.t(), unled: [String.t()]} | nil
+  def alone(draft) do
+    pipes = draft |> field(:pipes) |> List.wrap() |> Enum.filter(&is_map/1)
+    draft |> starts() |> Enum.map(& &1.group) |> standing(filled_tops(draft), pipes)
+  end
+
+  defp standing([start | _others] = starts, [begins | _more] = tops, pipes)
+       when is_binary(start) do
+    joined? = start in tops or Enum.any?(pipes, &(field(&1, :from) == start))
+    led = for pipe <- pipes, not back?(pipe), do: field(pipe, :to)
+
+    if not joined?, do: %{start: start, begins: begins, unled: (tops -- starts) -- led}
+  end
+
+  defp standing(_starts, _no_step_or_group, _pipes), do: nil
+
+  defp filled_tops(draft) do
+    groups = List.wrap(field(draft, :groups))
+    filled = filled(groups, List.wrap(field(draft, :steps)))
+    for group <- groups, key = top_key(group), MapSet.member?(filled, key), do: key
+  end
+
   defp lined(starts, pipes) do
     pairs =
       for pipe <- pipes,
@@ -2609,9 +2637,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   # A pipe stored without a kind (`always`) is a loop when it has a cap, as the builder reads it.
   defp back?(pipe) do
     kind =
-      case pipe do
-        %{kind: kind} when kind not in [nil, "always"] -> kind
-        %{max_visits: cap} when is_integer(cap) -> "loop"
+      case {field(pipe, :kind), field(pipe, :max_visits)} do
+        {kind, _cap} when kind not in [nil, "always"] -> kind
+        {_plain, cap} when is_integer(cap) -> "loop"
         _plain -> "always"
       end
 

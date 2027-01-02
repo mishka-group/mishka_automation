@@ -10,6 +10,11 @@
   says so on the arrow, and publishing warns when a later step reads a way that may not have finished (#453). An arrow is
   made one in its menu, under "Pipe kind"; the builder's other controls for it follow.
 - A group inside a branch reads what the steps of its branch answered before it, as the steps after it always did.
+- The assistant of the workflow editor leaves whole workflows (#446). What a change leaves is judged before it lands: the
+  start is joined to the first group, a new group with no step is left out, and a pipe to a group with no step is refused
+  with a sentence that says what is missing. The same holds for an agent you connect. A new step may leave its group out.
+- A start that no pipe leaves is marked "Starts here" on the step a run begins at, and the Audit says so, with "Join
+  them".
 - A site has its own categories for its skills beside Writing, Engineering and Support (#435).
   - In New skill and in a new version the category is a searched list. Type a name that is not there and its last row
     adds it with the skill.
