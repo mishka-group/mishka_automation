@@ -75,7 +75,7 @@ defmodule MishkaAutomation.Resources.Changes.KnownWriter do
   defp writer(changeset, _event, site_id) do
     with id when is_binary(id) <- Changeset.get_attribute(changeset, :user_id),
          {:ok, %{site_id: ^site_id} = person} <- Ash.get(User, id, authorize?: false) do
-      {:ok, id, People.display(person) || People.address(person) || id}
+      {:ok, id, People.display(person)}
     else
       _nobody -> {:error, :user_id, gettext("Pick a person of this site.")}
     end
