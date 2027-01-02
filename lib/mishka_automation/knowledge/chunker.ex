@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Knowledge.Chunker do
       end
 
   `chunk/2` is handed the blocks (`MishkaAutomation.Knowledge.Parser`) and the memory's settings
-  (`MishkaAutomation.Knowledge.Chunker.Settings`: `target`, `overlap` and `max` tokens) and
+  (`MishkaAutomation.Knowledge.Chunker.Settings`: `target`, `overlap`, `least` and `max` tokens) and
   answers the pieces in order, each `%{text:, heading_path: [heading]}` and, when it repeats the
   end of the one before, `overlap:` (how many characters at its start do). A piece of another
   shape, or over `max` tokens, is dropped and told (`pieces/2`). It is pure: no database, no
@@ -93,7 +93,8 @@ end
 defmodule MishkaAutomation.Knowledge.Chunker.Settings do
   @moduledoc """
   How big a chunker's pieces are, in estimated tokens (`MishkaAutomation.Knowledge.Tokens`):
-  `target` 300, `overlap` 30 between neighbours of one section, never above `max` 512. The
+  `target` 300, `overlap` 30 between neighbours of one section, never above `max` 512; a piece under `least` 15 (about 60
+  letters) says too little alone and joins a neighbour, 0 leaves each as it is. The
   defaults follow Chroma's chunking study (200 to 400 tokens, little overlap) and the Knowledge
   board ("pieces of about 300 tokens with a little overlap").
   """
@@ -103,6 +104,7 @@ defmodule MishkaAutomation.Knowledge.Chunker.Settings do
   guardedstruct do
     field :target, integer(), default: 300, derives: "validate(integer, min_len=50, max_len=2000)"
     field :overlap, integer(), default: 30, derives: "validate(integer, min_len=0, max_len=200)"
+    field :least, integer(), default: 15, derives: "validate(integer, min_len=0, max_len=200)"
     field :max, integer(), default: 512, derives: "validate(integer, min_len=64, max_len=4000)"
   end
 

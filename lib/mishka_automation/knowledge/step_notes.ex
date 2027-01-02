@@ -175,7 +175,8 @@ defmodule MishkaAutomation.Knowledge.StepNotes do
       "from" => hit.cite.address || kept_for(hit.scope),
       "note_id" => hit.note_id,
       "version" => hit.cite.version,
-      "from_outside" => hit.from_outside
+      "from_outside" => hit.from_outside,
+      "date" => hit.cite[:dated_on] && Date.to_iso8601(hit.cite.dated_on)
     }
 
   # A page has its address; a note is told by who it is for.

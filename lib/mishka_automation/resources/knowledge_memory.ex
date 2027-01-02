@@ -26,7 +26,10 @@ defmodule MishkaAutomation.KnowledgeMemory do
   project's, `writer_roles`. A note from an agent or a workflow waits for a person while
   `bot_notes_wait` is on.
 
-  Every write a person makes has its `master_` twin (`MishkaAutomation.Scope`, ADR 0027); the
+  "Clean what is here" (`:clean`) runs the cleaners over the captured notes the memory keeps already, in the background
+  (`:tidy`, `MishkaAutomation.Knowledge.Tidy`), and `:undo_clean` undoes it. Both run on the memory's own site, a master's too.
+
+  Every other write a person makes has its `master_` twin (`MishkaAutomation.Scope`, ADR 0027); the
   site is never input to a site action. Changes are broadcast on
   `automation:knowledge_memory:<site_id>:changed`.
   """
@@ -36,14 +39,14 @@ defmodule MishkaAutomation.KnowledgeMemory do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [GuardedStruct.AshResource],
+    extensions: [AshOban, GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.ListenedEvents],
     fragments: [MishkaAutomation.Resources.Fragments.KnowledgeMemoryAdmin]
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Knowledge.Signals
-  alias MishkaAutomation.Resources.Changes.CloseShares
+  alias MishkaAutomation.Resources.Changes.{CloseShares, KnowledgeMemoryTidy}
   alias MishkaAutomation.Resources.Checks.{KnowledgeReach, ProjectRole}
   alias MishkaAutomation.Resources.Validations.{KnowledgeMemoryName, KnowledgeMemorySystem}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -65,6 +68,7 @@ defmodule MishkaAutomation.KnowledgeMemory do
     "admin:api:automation:knowledge:memory"
   ]
 
+  @engine [:tidying, :tidy, :tidy_failed]
   @settings [:name, :system, :holds, :writer_roles, :bot_notes_wait, :keep_days, :embedder]
 
   postgres do
@@ -83,11 +87,40 @@ defmodule MishkaAutomation.KnowledgeMemory do
       index [:kind]
       index [:project_id], where: "project_id IS NOT NULL", all_tenants?: true
       index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
+      index [:tidy], where: "tidy IS NOT NULL", all_tenants?: true
     end
 
     identity_wheres_to_sql one_site_memory: "origin = 'site'",
                            one_project_memory: "origin = 'project'",
                            one_notebook: "origin = 'person'"
+  end
+
+  oban do
+    triggers do
+      trigger :tidy do
+        action :tidy
+        read_action :tidying
+        use_tenant_from_record?(true)
+        where expr(not is_nil(tidy))
+        queue(:knowledge_capture)
+        scheduler_queue(:automation)
+        scheduler_cron("*/5 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        on_error :tidy_failed
+
+        worker_opts(
+          unique: [
+            period: :infinity,
+            states: [:available, :scheduled, :executing, :retryable],
+            keys: [:primary_key]
+          ]
+        )
+
+        worker_module_name(MishkaAutomation.Knowledge.Workers.Tidy)
+        scheduler_module_name(MishkaAutomation.Knowledge.Schedulers.Tidy)
+      end
+    end
   end
 
   guardedstruct do
@@ -211,6 +244,45 @@ defmodule MishkaAutomation.KnowledgeMemory do
       validate KnowledgeMemorySystem
     end
 
+    read :tidying do
+      description "The trigger's read: the memories of every site that are to be cleaned, one site's when a tenant is given."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    update :clean do
+      description "Cleans the captured notes this memory of the built-in system keeps already, in the background: each that changes gets a new version."
+      require_atomic? false
+      accept []
+      validate attribute_equals(:system, "built_in")
+      validate absent(:tidy), message: "is being cleaned already"
+      change {KnowledgeMemoryTidy, step: :ask, tidy: :clean}
+    end
+
+    update :undo_clean do
+      description "Undoes the memory's last cleaning, in the background: each note nobody changed since gets the version before it back."
+      require_atomic? false
+      accept []
+      validate present(:tidied)
+      validate absent(:tidy), message: "is being cleaned already"
+      change {KnowledgeMemoryTidy, step: :ask, tidy: :undo}
+    end
+
+    update :tidy do
+      description "Cleans the memory or undoes that, as whoever asked for it: the trigger's own."
+      require_atomic? false
+      transaction? false
+      accept []
+      change {KnowledgeMemoryTidy, step: :run}
+    end
+
+    update :tidy_failed do
+      description "Ends a cleaning whose job stopped with an error three times; what it cleaned stays and can be undone."
+      require_atomic? false
+      accept []
+      change {KnowledgeMemoryTidy, step: :failed}
+    end
+
     destroy :destroy do
       description "Deletes a memory an admin made, with its notes, on the person's own site."
       primary? true
@@ -232,11 +304,15 @@ defmodule MishkaAutomation.KnowledgeMemory do
   end
 
   policies do
+    bypass [action(@engine), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
     bypass [action(:for_project), signal_in(Signals, :project_made)] do
       authorize_if always()
     end
 
-    policy action([:for_project, :linked, :provision, :swept]) do
+    policy action([:for_project, :linked, :provision, :swept | @engine]) do
       forbid_if always()
     end
 
@@ -248,7 +324,16 @@ defmodule MishkaAutomation.KnowledgeMemory do
       authorize_if {AccessPermissions, permissions: @readers}
     end
 
-    policy action([:create, :master_create, :update, :master_update, :destroy, :master_destroy]) do
+    policy action([
+             :create,
+             :master_create,
+             :update,
+             :master_update,
+             :clean,
+             :undo_clean,
+             :destroy,
+             :master_destroy
+           ]) do
       authorize_if {AccessPermissions, permissions: @managers}
     end
 
@@ -339,6 +424,16 @@ defmodule MishkaAutomation.KnowledgeMemory do
       public? true
       constraints max_length: 120
       description "The embedder its pieces use; none is the site's."
+    end
+
+    attribute :tidy, :atom do
+      constraints one_of: [:clean, :undo]
+
+      description "What its background job is to do or is doing: clean the notes it keeps (`MishkaAutomation.Knowledge.Tidy`), or undo that. None while it has nothing to do."
+    end
+
+    attribute :tidied, :map do
+      description "The last cleaning: its `id`, who asked for it (`by_id`), when it ended (`at`), how many notes it `changed`, how many it might not change (`refused`), how many were `undone`, or the `sentence` that says why it ended early."
     end
 
     attribute :swept_at, :utc_datetime_usec do
