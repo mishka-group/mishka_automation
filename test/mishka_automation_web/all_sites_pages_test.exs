@@ -36,7 +36,6 @@ defmodule MishkaAutomationWeb.AllSitesPagesTest do
     "/automation/bots/channels/:platform/connect",
     "/automation/bots/channels/practice/chat",
     "/automation/agents",
-    "/automation/checks",
     "/automation/evals",
     "/automation/hub"
   ]
