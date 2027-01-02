@@ -97,6 +97,15 @@ defmodule OutsideNotes.OrgParserContractTest do
     ]
 end
 
+defmodule OutsideNotes.NoPriceTableContractTest do
+  @moduledoc "The cleaner of old price tables against its contract."
+  use MishkaAutomation.Test.KnowledgeCleanerCase,
+    async: true,
+    module: OutsideNotes.Knowledge.NoPriceTable,
+    goes: [%{type: :table, header: ["Price", "Ended"], rows: [["9", "2020-01-01"]]}],
+    stays: [%{type: :table, header: ["Price"], rows: [["9"]]}]
+end
+
 defmodule OutsideNotes.BySectionContractTest do
   @moduledoc "The cut by section of `OutsideNotes` against its contract, with the test kit alone."
   use MishkaAutomation.Test.KnowledgeChunkerCase,

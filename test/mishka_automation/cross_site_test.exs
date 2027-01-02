@@ -2517,6 +2517,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {KnowledgeCapture, :advance},
     {KnowledgeCapture, :placed},
     {MishkaAutomation.KnowledgePiece, :restamp},
+    {MishkaAutomation.KnowledgePiece, :shared},
     # Sharing (#235): a note opens its own request and an answer keeps itself on it
     # (`Changes.KnowledgeNoteSave`, `Changes.ShareAnswered`), and moves the note and its item.
     {MishkaAutomation.KnowledgeShareRequest, :open_for},

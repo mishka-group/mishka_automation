@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Knowledge.CaptureTest do
   @moduledoc """
   Capture (#237): a link, a pasted text, a file of the media library or a chat message becomes a
-  note in five steps, each written and told as it is reached, and asks where it belongs. A link is
+  note in six steps, each written and told as it is reached, and asks where it belongs. A link is
   fetched once through core's SafeFetch, answered here by a `Req.Test` stub
   (`MishkaAutomation.Test.Knowledge.serve_page/2`), with names resolved by the suite's resolver;
   a file is read through core's media storage.
@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
   defp states(capture), do: Enum.map(capture.steps, &{&1["key"], &1["state"]})
 
   describe "a link" do
-    test "is fetched once, its page's text kept without its menu and scripts, in five steps told in order",
+    test "is fetched once, its page's text kept without its menu and scripts, in six steps told in order",
          ctx do
       serve_page(@page)
       endpoint = Application.fetch_env!(:mishka_cms_core, :endpoint)
@@ -87,6 +87,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
 
       assert states(capture) == [
                {"fetch", "done"},
+               {"clean", "done"},
                {"summarize", "done"},
                {"tag", "done"},
                {"embed", "running"},
@@ -110,7 +111,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
       [fetched | _rest] = Capture.shown(capture, nil)
       assert fetched.label == "Fetch"
       assert fetched.said =~ "Fetched once"
-      assert Enum.at(Capture.shown(capture, nil), 1).said == "First lines kept, no model is set"
+      assert Enum.at(Capture.shown(capture, nil), 2).said == "First lines kept, no model is set"
 
       serve_page("<h1>Changed later</h1><p>Another text.</p>")
       index!(ctx.site)
@@ -268,7 +269,7 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
       assert note.state == :needs_approval
       assert note.held_reason =~ "It looks private"
       assert note.held_reason =~ "a key"
-      assert %{"state" => "waiting", "said" => "held"} = Enum.at(capture.steps, 3)
+      assert %{"state" => "waiting", "said" => "held"} = Enum.at(capture.steps, 4)
       assert %{state: :held} = Capture.progress([capture])[capture.id]
       refute_found(search(ctx.admin, "deploy key"), note)
     end
@@ -282,6 +283,142 @@ defmodule MishkaAutomation.Knowledge.CaptureTest do
       assert note(capture).state == :fresh
       index!(ctx.site)
       assert %{state: :failed} = Capture.progress([capture])[capture.id]
+    end
+  end
+
+  describe "what is captured is cleaned" do
+    defp left_out(capture) do
+      KnowledgeNoteVersion
+      |> Ash.Query.filter(note_id == ^capture.note_id)
+      |> Ash.read_one!(tenant: capture.site_id, authorize?: false)
+      |> Map.fetch!(:left_out)
+    end
+
+    defp cleaned(capture),
+      do: capture |> Capture.shown(nil) |> Enum.at(1) |> Map.fetch!(:said) |> unmarked()
+
+    test "a page loses what says nothing, and its note keeps that with the reason", ctx do
+      serve_page(
+        "<!DOCTYPE html><h1>Mugs</h1><p>Skip to content</p><p>A blue mug holds 300 ml.</p><p>Share</p><p>© 2026 The shop</p>"
+      )
+
+      capture = capture!("link", %{url: "https://docs.example.com/mugs"}, ctx.admin)
+
+      assert text(note(capture)) == "# Mugs\n\nA blue mug holds 300 ml."
+
+      assert [
+               %{"text" => "Skip to content", "by" => "frame_words", "at" => 1, "why" => why},
+               %{"text" => "Share", "at" => 2},
+               %{"text" => "© 2026 The shop", "by" => "licence"}
+             ] = left_out(capture)
+
+      assert why == "Words of the page's frame"
+      assert Capture.left_out?(capture)
+      assert cleaned(capture) =~ "Left out 3: 2 × Words of the page's frame, 1 × "
+    end
+
+    test "a page with nothing to leave out keeps its text, and a person's own words are not touched",
+         ctx do
+      serve_page("<!DOCTYPE html><p>A blue mug holds 300 ml.</p>")
+      capture = capture!("link", %{url: "https://docs.example.com/mug"}, ctx.admin)
+      assert {left_out(capture), cleaned(capture)} == {[], "Nothing to leave out"}
+      refute Capture.left_out?(capture)
+
+      for key <- ["text", "chat_message"] do
+        capture = capture!(key, %{text: "Share\n\nShare"}, ctx.admin)
+        assert text(note(capture)) == "Share\n\nShare"
+        assert {left_out(capture), cleaned(capture)} == {nil, "Kept as it is written"}
+      end
+    end
+
+    test "of an error page a person captures the question says so, and it may be kept", ctx do
+      serve_page("<!DOCTYPE html><h1>Page not found</h1><p>Go back to the front page.</p>")
+      capture = capture!("link", %{url: "https://docs.example.com/gone"}, ctx.admin)
+
+      assert capture.state == :asking
+      assert Capture.doubt(capture) == "an error page"
+      assert {:ok, %{state: :saved}} = Capture.place(capture, :personal, ctx.admin)
+    end
+  end
+
+  describe "a page nearly the same as a note the person may read" do
+    setup ctx do
+      old =
+        for n <- 1..12,
+            into: "",
+            do: "<p>Rule #{n} of the returns desk names a shelf and a day.</p>"
+
+      page = fn last -> "<!DOCTYPE html><h1>Returns</h1>" <> old <> "<p>#{last}</p>" end
+
+      serve_page(page.("Refunds take 14 days."))
+      first = capture!("link", %{url: "https://docs.example.com/v1/returns"}, ctx.admin)
+      {:ok, _placed} = Capture.place(first, :personal, ctx.admin)
+      index!(ctx.site)
+      serve_page(page.("Refunds take 30 days."))
+
+      %{first: note(first)}
+    end
+
+    defp again!(person),
+      do: capture!("link", %{url: "https://docs.example.com/v2/returns"}, person)
+
+    defp version(note) do
+      note
+      |> Ash.reload!(tenant: note.site_id, authorize?: false, load: [:current_version])
+      |> Map.fetch!(:current_version)
+    end
+
+    test "is named with how much of it is the same, and both may be kept", ctx do
+      capture = again!(ctx.admin)
+      {id, title} = {ctx.first.id, ctx.first.title}
+
+      assert %{"note_id" => ^id, "title" => ^title, "same" => same} = Capture.alike(capture)
+      assert same in 70..99
+
+      assert {:ok, placed} = Capture.place(capture, :personal, ctx.admin)
+      refute placed.note_id == id
+      assert version(ctx.first).text =~ "14 days"
+      assert Capture.alike(placed) == nil
+    end
+
+    test "gives the other note its text as a new version, and its own note is archived", ctx do
+      capture = again!(ctx.admin)
+      assert {:ok, %{state: :saved} = ended} = Capture.replace(capture, ctx.admin)
+
+      assert ended.note_id == ctx.first.id
+
+      assert %{state: :archived} =
+               KnowledgeNote
+               |> Ash.Query.for_read(:with_archived, %{id: capture.note_id})
+               |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+
+      assert %{number: 2, text: text, what_changed: "The page was captured again."} =
+               version(ctx.first)
+
+      assert text =~ "30 days"
+      assert {:error, :answered} = Capture.replace(capture, ctx.admin)
+    end
+
+    test "brings the mark of words from outside to the note that takes its text", ctx do
+      Ash.Seed.update!(ctx.first, %{from_outside: false})
+      assert {:ok, _ended} = ctx.admin |> again!() |> Capture.replace(ctx.admin)
+      assert %{from_outside: true} = Ash.reload!(ctx.first, authorize?: false)
+    end
+
+    test "is never told of a note another person keeps for themselves", ctx do
+      other = reader(ctx.site, permissions: ["admin:dashboard:automation:*"])
+      capture = again!(other)
+      assert capture.state == :asking
+      assert Capture.alike(capture) == nil
+      assert {:error, :answered} = Capture.replace(capture, other)
+
+      assert {:error, "Only who captured it says where it belongs."} =
+               Capture.replace(again!(ctx.admin), other)
+    end
+
+    test "says nothing of a page about something else", ctx do
+      serve_page("<!DOCTYPE html><h1>Returns</h1><p>The returns desk is closed on Sunday.</p>")
+      assert ctx.admin |> again!() |> Capture.alike() == nil
     end
   end
 

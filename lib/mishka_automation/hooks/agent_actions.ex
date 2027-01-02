@@ -910,6 +910,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
           {KnowledgeMemory, [:provision], "the Site memory, made once by Automation's install"},
           {KnowledgeMemory, [:for_project],
            "a project's memory, made by the project's own create"},
+          {KnowledgeMemory, [:tidying, :tidy, :tidy_failed], @engine},
           {KnowledgeMemory, [:notebook],
            "a person's notebook, made by their first personal note's add"},
           {KnowledgeNote, [:read], @primary},
@@ -1141,7 +1142,7 @@ defmodule MishkaAutomation.Hooks.AgentActions do
        :drop_template_try
      ]},
     {Trigger, [:add, :edit, :switch, :remove, :bring_back]},
-    {KnowledgeMemory, [:create, :update]},
+    {KnowledgeMemory, [:create, :update, :clean, :undo_clean]},
     {KnowledgeNote, [:archive]},
     {KnowledgeItem, [:try_again, :skip, :bring_back]},
     {EvalSuite, [:make, :master_make, :configure, :master_configure, :remove, :master_remove]},

@@ -123,11 +123,16 @@ defmodule MishkaAutomation.Skills do
   def parse(text) when is_binary(text) do
     with true <- String.valid?(text) || {:error, gettext("SKILL.md is not UTF-8 text.")},
          {:ok, front, body} <- split(text),
-         :ok <- small_front(front),
-         {:ok, yaml} <- yaml(front),
+         {:ok, yaml} <- settings(front),
          {:ok, front} <- front(yaml) do
       {:ok, %{name: front.name, description: front.description, instructions: body}}
     end
+  end
+
+  @doc "The settings that the YAML of a front matter names, read only while it is small: 4 KB, and 16 lists and maps inside each other."
+  @spec settings(String.t()) :: {:ok, map()} | {:error, String.t()}
+  def settings(front) do
+    with :ok <- small_front(front), do: yaml(front)
   end
 
   defp split(text) do

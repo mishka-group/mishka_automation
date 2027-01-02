@@ -17,7 +17,14 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Knowledge, KnowledgeItem, KnowledgeNote, KnowledgePiece}
+  alias MishkaAutomation.{
+    Knowledge,
+    KnowledgeItem,
+    KnowledgeMemory,
+    KnowledgeNote,
+    KnowledgePiece
+  }
+
   alias MishkaAutomation.Knowledge.Index
   alias MishkaAutomation.Resources.Changes.KnowledgeNoteItem
 
@@ -134,6 +141,135 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
 
     refute Enum.any?(after_edit, &(&1.id == one.id)),
            "the first piece's heading path changed, so it is new"
+  end
+
+  describe "the same words in two notes of one memory" do
+    @same "The desk signs a refund under one hundred; the owner signs the rest of them by hand."
+    @first "# Refunds\n\nRefunds take fourteen days from the day the desk hears of them, never more.\n\n## Who signs\n\n" <>
+             @same
+
+    defp two(ctx, opts \\ []) do
+      first = note(ctx, @first)
+      index!(ctx.site)
+
+      second =
+        note(
+          ctx,
+          String.replace(
+            @first,
+            ~r/\A.*?\n\n.*?\n\n/s,
+            "# Refunds\n\nReturns are another matter, which its own page tells in full.\n\n"
+          ),
+          [title: "Returns"] ++ opts
+        )
+
+      index!(ctx.site)
+      {first, second}
+    end
+
+    defp desk(ctx) do
+      project = create_project!(%{name: "Desk"}, actor: ctx.admin, tenant: ctx.site.id)
+
+      KnowledgeMemory
+      |> Ash.Query.filter(project_id == ^project.id)
+      |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    defp holding(ctx, words \\ @same) do
+      KnowledgePiece
+      |> Ash.Query.filter(text == ^words)
+      |> Ash.Query.load(:item)
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "are one piece, which names both, and a search shows both places", ctx do
+      {first, second} = two(ctx)
+      assert [%{also: [other]} = piece] = holding(ctx)
+      assert {piece.item.note_id, other} == {first.id, item(second).id}
+      assert item(second).pieces_count == 2
+
+      assert [%{note_id: found, also: [%{note_id: also, title: "Returns"}]} | _more] =
+               search(reader(ctx.site), "who signs a refund under one hundred", []).hits
+
+      assert {found, also} == {first.id, second.id}
+    end
+
+    test "a hit that names a note with words from outside is marked as such words too", ctx do
+      {_first, second} = two(ctx)
+      ask = fn -> search(reader(ctx.site), "who signs a refund under one hundred", []).hits end
+      assert [%{from_outside: false, also: [_second]} | _more] = ask.()
+
+      Ash.Seed.update!(item(second), %{from_outside: true})
+      assert [%{from_outside: true, also: [_second]} | _more] = ask.()
+    end
+
+    for {name, action, input} <- [
+          {"is edited", :edit,
+           %{text: "# Refunds\n\nNothing of it holds any more, not for anyone who asks."}},
+          {"is marked old", :mark_old, %{}},
+          {"moves to another memory", :move, :desk}
+        ] do
+      test "are kept by the other note once the one that kept them #{name}", ctx do
+        {first, second} = two(ctx)
+
+        input =
+          if unquote(action) == :move,
+            do: %{memory_id: desk(ctx).id, why: "It is the desk's."},
+            else: unquote(Macro.escape(input))
+
+        first
+        |> Ash.Changeset.for_update(unquote(action), input,
+          actor: ctx.admin,
+          tenant: ctx.site.id,
+          authorize?: unquote(action) != :mark_old
+        )
+        |> Ash.update!()
+
+        index!(ctx.site)
+        here = Enum.filter(holding(ctx), &(&1.memory_id == ctx.memory.id))
+        assert [%{also: [], item: %{note_id: kept_by}}] = here
+        assert kept_by == second.id
+      end
+    end
+
+    test "are the first note's alone once the second one says them no more, with nothing new in it",
+         ctx do
+      {_first, second} = two(ctx)
+
+      second
+      |> Ash.Changeset.for_update(
+        :edit,
+        %{text: "# Refunds\n\nReturns are another matter, which its own page tells in full."},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      index!(ctx.site)
+      assert [%{also: []}] = holding(ctx)
+    end
+
+    test "go with the second note when it leaves, and the first one forgets it", ctx do
+      {_first, second} = two(ctx)
+
+      second
+      |> Ash.Changeset.for_update(:move, %{memory_id: desk(ctx).id, why: "It is the desk's."},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      index!(ctx.site)
+      assert [%{also: []}, %{also: []}] = pieces = holding(ctx)
+      assert pieces |> Enum.uniq_by(& &1.memory_id) |> length() == 2
+    end
+
+    test "are two pieces in two memories, and for two kinds of readers", ctx do
+      note(ctx, @first)
+      note!(desk(ctx), title: "Refunds", text: @first, actor: ctx.admin)
+      index!(ctx.site)
+      assert [%{also: []}, %{also: []}] = holding(ctx)
+    end
   end
 
   test "the same job twice writes nothing", ctx do
@@ -478,7 +614,7 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
       Enum.reject(queries, &(&1 in [nil, "oban_jobs"]))
     end
 
-    test "a new note: its item's read, its note locked, the text, the pieces, one insert, the item's update, then the spaces it wakes and the eval suite it counts toward",
+    test "a new note: its item's read, its note locked, the text, its pieces, the memory's that say the same, one insert, the item's update, then the spaces it wakes and the eval suite it counts toward",
          ctx do
       note(ctx)
 
@@ -488,19 +624,20 @@ defmodule MishkaAutomation.Knowledge.IndexTest do
                "mishka_automation_knowledge_note_versions",
                "mishka_automation_knowledge_pieces",
                "mishka_automation_knowledge_pieces",
+               "mishka_automation_knowledge_pieces",
                "mishka_automation_knowledge_items",
                "mishka_automation_knowledge_spaces",
                "mishka_automation_eval_suites"
              ]
     end
 
-    test "an edit of one paragraph adds one delete, and a run with nothing new writes no piece",
+    test "an edit of one paragraph adds one delete and one look for the same words, and a run with nothing new writes no piece",
          ctx do
       note = note(ctx)
       index!(ctx.site)
       edit!(note, ctx, String.replace(@text, "one hundred", "two hundred"))
 
-      assert length(job_queries(fn -> index!(ctx.site) end)) == 8
+      assert length(job_queries(fn -> index!(ctx.site) end)) == 9
 
       item = item(note)
       Ash.Seed.update!(item, %{state: :stale})

@@ -121,6 +121,7 @@ defmodule MishkaAutomation.Dev.Samples do
   alias MishkaAutomation.Test.Engine
   alias MishkaAutomation.Tools.Stopped
   alias MishkaAutomation.Workflow.{States, Trust}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Dev.Seeds
   alias MishkaCmsCore.Install.Extensions
 
@@ -154,7 +155,14 @@ defmodule MishkaAutomation.Dev.Samples do
   @spec seed(String.t(), map(), keyword()) :: %{workflows: [String.t()]}
   def seed(site_id, master, opts \\ []) do
     {:ok, _report} = Extensions.install(site_id, Provision.manifest().app, %{}, master)
-    people = people(site_id)
+    # Loaded once: nearly every write below asks what its actor holds.
+    master = AccessPermissions.with_permissions(master)
+
+    people =
+      Map.new(people(site_id), fn {key, user} ->
+        {key, AccessPermissions.with_permissions(user)}
+      end)
+
     projects = projects(site_id, master, people)
     people_states(site_id, master, projects, people)
     memory_on(site_id, master)

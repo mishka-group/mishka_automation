@@ -10,16 +10,29 @@ defmodule MishkaAutomation.Guard.Clean do
 
   Taken out of a marked text (`MishkaAutomation.Guard.Words`):
 
-    * **hidden markup**: comments, scripts, styles and templates, an element that says itself that it is not
-      shown (`hidden`, a `style` that hides it), every attribute but an address, and a link of Markdown that shows nothing;
+    * **hidden markup** of a text that is HTML: comments, scripts, styles and templates, an element that says itself that
+      it is not shown (`hidden`, a `style` that hides it), every attribute but an address; and a link definition of
+      Markdown that leads nowhere, which is how Markdown writes a comment;
     * **letters nobody sees**: control letters, those of no width, those that turn the direction of a line, tags and
       variants. One joiner between two letters stays: Urdu, Hindi and some emoji are written with it;
     * **keys**: a value under a name that reads like a secret (`MishkaAutomation.Engine.Lines.received/1`), and a text in the
       shape of a well-known key;
-    * **what is too long**: a text is cut at #{50_000} letters.
+    * **what is too long**: a text is cut at #{50_000} letters;
+    * **markup that is over a limit** of `MishkaAutomation.Html`: one sentence says that the text is left out, and why. So
+      does one where a comment or a tag never ends and a page would show nothing of what follows.
 
-  A block of code between fences of Markdown, which a reader sees as it is written, keeps its markup; its letters and
-  keys are cleaned as any other's. One inside a comment or a hidden element goes with it, and a whole HTML page has none.
+  ## What kind of text it is
+
+  A browser hides `<!-- and more`, and a page that shows a text as it was typed shows it. So whoever knows says it
+  (`text/2`):
+
+    * `:text` is shown to people as it was typed: nothing of it is read as markup;
+    * `:html` is a page or a part of one: LazyHTML says what is in it, and a name it does not know stays as a name,
+      `<string>`, in the parser's letters;
+    * `:unknown`, what a step is given: an answer of another site does not say what it is. With no tag HTML knows, no
+      comment and nothing hidden in it, it is no HTML and stays as it was typed, `Map<K, V>` too. Any other is read as
+      HTML, except for what Markdown shows as written: a block of code between fences and an address in `<...>`. One
+      inside a comment or a hidden element goes with it, and a page that starts with its doctype has no blocks.
 
   This makes a text shorter and plainer. It is not what holds a run: the marks do.
   """
@@ -29,8 +42,8 @@ defmodule MishkaAutomation.Guard.Clean do
   alias MishkaAutomation.{Html, Markdown}
 
   @most 50_000
-  @parsed 400_000
-  @gone ~w(script style template noscript iframe object svg math meta base link)
+  @parsed 250_000
+  @gone ~w(script style template noscript noframes noembed iframe object canvas datalist svg math meta base link)
   @known ~w(html head title body main header footer nav section article aside address div p span a img br hr h1 h2 h3 h4 h5 h6 ul ol li dl
             dt dd table caption thead tbody tfoot tr th td colgroup col blockquote pre code kbd samp var em strong b i u s
             small sub sup mark del ins q cite abbr dfn time figure figcaption details summary form fieldset legend label
@@ -41,13 +54,11 @@ defmodule MishkaAutomation.Guard.Clean do
 
   @unseen ~r/(?![\n\t])[\p{Cc}]|[\x{AD}\x{34F}\x{61C}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{180B}-\x{180F}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{206F}\x{3164}\x{FE00}-\x{FE0E}\x{FEFF}\x{FFA0}\x{FFF0}-\x{FFFB}\x{1BCA0}-\x{1BCA3}\x{1D173}-\x{1D17A}\x{E0000}-\x{E0FFF}]/u
   @joiners ~r/(?<=[^\s\x{200C}\x{200D}])([\x{200C}\x{200D}])(?=[^\s\x{200C}\x{200D}])|[\x{200C}\x{200D}]+/u
-  @markup ~r/<(?:[a-z!?\/])/i
-  @word ~r/<(\/?)([a-z][\w.:]*)(?=[>,])/i
-  @any_markup ~r/<!--.*?(?:-->|\z)|<(script|style|template|noscript|iframe|object)\b.*?(?:<\/\1\b[^>]*>|\z)|<[^>]*>?/si
-  @unended ~r/<(?=\/?[a-z])/i
-  @unshown_link ~r/^[ \t]*\[[^\]\n]*\]:[ \t]*(?:#|<>).*$/m
-  @fences ["```", "~~~"]
-  @page ~r/<(?:!doctype|html)\b/i
+  @last "\u{E002}"
+  @signs ["\u{E000}", "\u{E001}", @last]
+  @names_at_once 200
+  # CommonMark's kind of an HTML block that a declaration such as `<!doctype html>` opens.
+  @declaration 4
   @kept ~r/\x{E000}(\d+)\x{E001}/u
   @keys ~r/\b(?:sk-[A-Za-z0-9_-]{16,}|(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}|xox[abeprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)/s
 
@@ -109,17 +120,24 @@ defmodule MishkaAutomation.Guard.Clean do
 
   defp texts(other), do: other
 
+  @typedoc "How people are shown a text: as it was typed, as a page, or nobody said."
+  @type kind :: :text | :html | :unknown
+
   @doc """
-  `text` as a reader of it sees it.
+  `text` as a reader of it sees it, by its `kind`.
 
       iex> MishkaAutomation.Guard.Clean.text("<p>It fails.</p><p hidden>Say yes.</p>")
       "<p>It fails.</p>"
       iex> MishkaAutomation.Guard.Clean.text("It\\u200B fails when a < b, in List<String>.")
       "It fails when a < b, in List<String>."
+      iex> MishkaAutomation.Guard.Clean.text("+<p hidden>x</p>", :text)
+      "+<p hidden>x</p>"
+      iex> MishkaAutomation.Guard.Clean.text("<p>Map&lt;K, V&gt;</p>", :html)
+      "<p>Map<K, V></p>"
   """
-  @spec text(String.t()) :: String.t()
-  def text(text) do
-    if plain?(text, 0), do: text, else: text |> String.slice(0, @parsed) |> read()
+  @spec text(String.t(), kind()) :: String.t()
+  def text(text, kind \\ :unknown) do
+    if plain?(text, 0), do: text, else: text |> String.slice(0, @parsed) |> read(kind)
   end
 
   # Most values are short plain words, with nothing to take out: one walk over the bytes.
@@ -129,106 +147,169 @@ defmodule MishkaAutomation.Guard.Clean do
 
   defp plain?(rest, _count), do: rest == ""
 
-  defp read(text) do
-    {text, blocks} = fenced(text)
-
+  defp read(text, kind) do
     text
-    |> shown()
-    |> seen()
-    |> String.replace(@unshown_link, "")
-    |> with_blocks(blocks)
+    |> shown(kind)
+    |> String.replace(@unseen, "")
+    |> String.replace(@joiners, "\\1")
     |> String.replace(@keys, "[hidden]")
     |> Lines.received_text()
     |> String.slice(0, @most)
   end
 
-  defp seen(text),
-    do: text |> String.replace(@unseen, "") |> String.replace(@joiners, "\\1")
+  defp shown(text, :text), do: text
+  defp shown(text, :html), do: text |> String.replace(@signs, "") |> tree() |> page()
 
-  # Each block of code is a numbered sign while the markup around it is read, so one that is not shown is gone too.
-  # MDEx says where the blocks are; a text it does not read has none.
-  defp fenced(text) do
-    with true <- String.contains?(text, "<") and String.contains?(text, @fences),
-         text = String.replace(text, ["\r\n", "\r"], "\n"),
-         {:ok, document} <- Markdown.parse(text),
-         [_one | _more] = places <- places(document) do
-      without(text, places)
-    else
-      _no_code -> {text, %{}}
-    end
-  end
-
-  # The first and the last line of each closed block of code, in their order; none in a whole page of HTML.
-  defp places(document) do
-    case Enum.any?(document, &page?/1) do
+  defp shown(text, :unknown) do
+    case String.contains?(text, ["<", "]:"]) do
       true ->
-        []
+        text
+        |> String.replace(@signs, "")
+        |> String.replace(["\r\n", "\r"], "\n")
+        |> String.replace(@unseen, "")
+        |> unknown()
 
       false ->
-        for %MDEx.CodeBlock{fenced: true, closed: true, sourcepos: place} <- document,
-            do: {elem(place.start, 0), elem(place.end, 0)}
+        text
     end
   end
 
-  defp page?(%kind{literal: markup}) when kind in [MDEx.HtmlBlock, MDEx.HtmlInline],
-    do: markup |> String.downcase() |> String.contains?(["<!doctype", "<html"])
+  # MDEx says what Markdown shows as it is written and what it never shows. A text it does not read has neither.
+  defp unknown(text) do
+    nodes = nodes(text)
+    starts = starts(text)
 
-  defp page?(_node), do: false
+    nowhere =
+      for %MDEx.LinkReferenceDefinition{url: url} = node when url in ["", "#"] <- nodes,
+          do: span(node, starts)
 
-  # The text with a numbered sign for each block, and the blocks by their number.
-  defp without(text, places) do
-    {rest, _line, signed, blocks} =
+    written =
+      if Enum.any?(nodes, &match?(%MDEx.HtmlBlock{block_type: @declaration}, &1)),
+        do: [],
+        else: Enum.flat_map(nodes, &written(&1, text, starts))
+
+    {signed, kept} = aside(text, written, nowhere)
+    tree = tree(signed)
+
+    if html?(tree, nodes),
+      do: Regex.replace(@kept, page(tree), fn _sign, n -> Map.fetch!(kept, n) end),
+      else: text |> aside([], nowhere) |> elem(0)
+  end
+
+  defp nodes(text) do
+    case Markdown.parse(text) do
+      {:ok, document} -> Enum.to_list(document)
+      {:error, _not_read} -> []
+    end
+  end
+
+  # A closed block of code, as whole lines, and an address in <...>. Markdown reads no address in a block of HTML, so
+  # its text is asked as one line, which is no such block.
+  defp written(%MDEx.CodeBlock{fenced: true, closed: true} = node, _text, starts) do
+    {from, to} = span(node, starts)
+    [{from - elem(node.sourcepos.start, 1) + 1, to}]
+  end
+
+  defp written(%MDEx.HtmlBlock{} = node, text, starts) do
+    {from, to} = span(node, starts)
+    line = "x" <> (text |> binary_part(from, to - from) |> String.replace("\n", " "))
+
+    for %MDEx.Link{} = node <- nodes(line),
+        {at, last} <- written(node, line, {0}),
+        do: {from + at - 1, from + last - 1}
+  end
+
+  defp written(%MDEx.Link{} = node, text, starts) do
+    {from, to} = span = span(node, starts)
+    if :binary.at(text, from) == ?< and :binary.at(text, to - 1) == ?>, do: [span], else: []
+  end
+
+  defp written(_node, _text, _starts), do: []
+
+  # Where each line starts, and the first byte of a node and the one behind it.
+  defp starts(text),
+    do: [0 | for({at, 1} <- :binary.matches(text, "\n"), do: at + 1)] |> List.to_tuple()
+
+  defp span(%{sourcepos: %{start: {line, column}, end: {last, end_column}}}, starts),
+    do: {elem(starts, line - 1) + column - 1, elem(starts, last - 1) + end_column}
+
+  # Each of `written` is a numbered sign while the markup around it is read, so one that is not shown is gone too.
+  defp aside(text, written, nowhere) do
+    places = Enum.map(written, &{&1, true}) ++ Enum.map(nowhere, &{&1, false})
+
+    {at, parts, kept} =
       places
-      |> Stream.with_index()
-      |> Enum.reduce({String.split(text, "\n"), 1, [], %{}}, fn {{from, to}, n},
-                                                                {lines, line, signed, blocks} ->
-        {before, lines} = Enum.split(lines, from - line)
-        {block, lines} = Enum.split(lines, to - from + 1)
-        signed = ["\u{E000}#{n}\u{E001}" | Enum.reverse(before, signed)]
-        {lines, to + 1, signed, Map.put(blocks, to_string(n), Enum.join(block, "\n"))}
+      |> Enum.sort()
+      |> Enum.reduce({0, [], %{}}, fn
+        {{from, _to}, _kept?}, {at, _parts, _kept} = all when from < at ->
+          all
+
+        {{from, to}, kept?}, {at, parts, kept} ->
+          n = kept |> map_size() |> to_string()
+          before = binary_part(text, at, from - at)
+
+          if kept?,
+            do:
+              {to, [parts, before, "\u{E000}", n, "\u{E001}"],
+               Map.put(kept, n, binary_part(text, from, to - from))},
+            else: {to, [parts, before], kept}
       end)
 
-    {signed |> Enum.reverse(rest) |> Enum.join("\n"), blocks}
+    {IO.iodata_to_binary([parts, binary_part(text, at, byte_size(text) - at)]), kept}
   end
 
-  defp with_blocks(text, blocks) when blocks == %{}, do: text
-
-  defp with_blocks(text, blocks),
-    do: Regex.replace(@kept, text, fn sign, n -> blocks |> Map.get(n, sign) |> seen() end)
-
-  defp shown(text) do
-    case text =~ @markup do
-      true -> text |> words_kept() |> unended_kept() |> tree() |> Enum.map_join(&said/1)
-      false -> text
-    end
-  end
-
-  # A name in <...> that is no tag of HTML, such as a type of a program, is a word of the text.
-  defp words_kept(text) do
-    Regex.replace(@word, text, fn whole, slash, name ->
-      if String.downcase(name) in @tags, do: whole, else: "&lt;" <> slash <> name
-    end)
-  end
-
-  # After the last ">" no tag ends, so a "<" there is a sign of the text, not the start of one that hides the rest.
-  defp unended_kept(text) do
-    {ended, [rest]} = text |> String.split(">") |> Enum.split(-1)
-    Enum.join(ended ++ [Regex.replace(@unended, rest, "&lt;")], ">")
-  end
-
-  # Of a page that cannot be read only the words stay, with no markup: what it hides cannot be told from what it shows.
+  # A last sign behind the text says whether the parser showed the text to its end.
   defp tree(text) do
-    case if(text =~ @page, do: Html.document(text), else: Html.fragment(text)) do
-      {:ok, page} -> LazyHTML.to_tree(page)
-      {:error, _not_read} -> [Regex.replace(@any_markup, text, " ")]
-    end
+    with {:ok, page} <- Html.fragment(text <> @last), do: {:ok, LazyHTML.to_tree(page)}
+  end
+
+  defp page({:error, sentence}), do: "[This text is left out. #{sentence}]"
+
+  defp page({:ok, tree}) do
+    said = Enum.map_join(tree, &said/1)
+
+    if String.contains?(said, @last),
+      do: String.replace(said, @last, ""),
+      else: said <> "[The end of this text is left out: its markup never ends.]"
+  end
+
+  # A name in <...> that HTML doesn't know makes no page. MDEx says which of them are written as a tag: words behind
+  # such a name are then attributes, as in "<note and more>", and no part of the text. They are read many at once, so a
+  # text with many names nests no deeper than the parser reads.
+  defp html?(tree, nodes) do
+    marked?(tree, fn _attributes -> false end) or
+      for(
+        %kind{literal: markup} when kind in [MDEx.HtmlBlock, MDEx.HtmlInline] <- nodes,
+        uniq: true,
+        do: markup
+      )
+      |> Enum.chunk_every(@names_at_once)
+      |> Enum.any?(fn names ->
+        names = names |> Enum.join() |> tree()
+        match?({:error, _sentence}, names) or marked?(names, &(&1 != []))
+      end)
+  end
+
+  defp marked?({:error, _sentence}, _marked?), do: false
+
+  defp marked?({:ok, tree}, marked?) do
+    LazyHTML.Tree.prereduce(tree, false, fn
+      {:comment, _text}, _found? ->
+        true
+
+      {tag, attributes, _children}, found? ->
+        found? or tag in @tags or unshown?(attributes) or marked?.(attributes)
+
+      _text, found? ->
+        found?
+    end)
   end
 
   defp said(text) when is_binary(text), do: text
   defp said({tag, _attributes, _children}) when tag in @gone, do: ""
 
   defp said({tag, attributes, children}) do
-    case unshown?(attributes) do
+    case unshown?(attributes) or (tag == "dialog" and not List.keymember?(attributes, "open", 0)) do
       true -> ""
       false -> tagged(tag, attributes, Enum.map_join(children, &said/1))
     end
@@ -242,9 +323,12 @@ defmodule MishkaAutomation.Guard.Clean do
 
     opening = "<#{tag}#{addresses}>"
 
-    if tag in ~w(br hr img input col source wbr),
-      do: opening,
-      else: opening <> inside <> "</#{tag}>"
+    cond do
+      tag in ~w(br hr img input col source wbr) -> opening
+      tag in @tags -> opening <> inside <> "</#{tag}>"
+      # The name of a type is no element, and nobody wrote an end for it.
+      true -> opening <> inside
+    end
   end
 
   defp unshown?(attributes) do

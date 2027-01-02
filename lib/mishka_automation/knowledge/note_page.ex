@@ -74,7 +74,10 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   # The Text tab shows the note's text, under its summary when it has one: its current version,
   # read as the person.
   defp with_text(note, actor) do
-    case Ash.load(note, [current_version: [:text]], actor: actor, tenant: note.site_id) do
+    case Ash.load(note, [current_version: [:text, :left_out, :dated_on, :inserted_at]],
+           actor: actor,
+           tenant: note.site_id
+         ) do
       {:ok, loaded} -> loaded
       {:error, _not_allowed} -> note
     end
@@ -223,7 +226,8 @@ defmodule MishkaAutomation.Knowledge.NotePage do
 
   defp embedded(%{id: space_id}, note, actor) do
     KnowledgePiece
-    |> Ash.Query.filter(item.note_id == ^note.id and exists(vectors, space_id == ^space_id))
+    |> Ash.Query.filter(exists(vectors, space_id == ^space_id))
+    |> MemorySystem.Postgres.of_note(note.id)
     |> Ash.count!(actor: actor, tenant: note.site_id)
   end
 
@@ -431,7 +435,7 @@ defmodule MishkaAutomation.Knowledge.NotePage do
   defp found?(:built_in, note, reader) do
     reader
     |> Search.base(%{memory_ids: reader.memory_ids, widest: :site})
-    |> Ash.Query.filter(item.note_id == ^note.id)
+    |> MemorySystem.Postgres.of_note(note.id)
     |> Ash.exists?()
     |> then(&if(&1, do: :yes, else: :no))
   end
@@ -453,7 +457,7 @@ defmodule MishkaAutomation.Knowledge.NotePage do
       |> Ash.Expr.fill_template(actor: nobody)
 
     KnowledgePiece
-    |> Ash.Query.filter(item.note_id == ^note.id)
+    |> MemorySystem.Postgres.of_note(note.id)
     |> Ash.Query.filter(^rule)
     |> Ash.exists?(tenant: note.site_id, authorize?: false)
     |> then(&if(&1, do: :yes, else: :no))

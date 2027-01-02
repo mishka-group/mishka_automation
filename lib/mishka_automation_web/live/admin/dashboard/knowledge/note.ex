@@ -201,6 +201,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Knowledge.Note do
   def handle_event("knowledge_only_me", _params, %{assigns: %{note: %{}}} = socket),
     do: {:noreply, NoteActions.only_me(socket)}
 
+  def handle_event(
+        "knowledge_keep_left_out",
+        %{"index" => index},
+        %{assigns: %{note: %{}, may_write?: true}} = socket
+      )
+      when is_integer(index),
+      do: {:noreply, NoteActions.keep_left_out(socket, index)}
+
   def handle_event("knowledge_version", %{"number" => number}, socket) do
     version =
       socket.assigns.versions

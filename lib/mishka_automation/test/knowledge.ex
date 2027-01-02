@@ -585,8 +585,8 @@ defmodule MishkaAutomation.Test.Knowledge do
   @doc """
   Answers every address a source or a capture fetches in this test from `pages`, keyed by the
   request's path (`"/robots.txt"`, `"/docs/refunds"`, `"/feed.xml"`): a body is a `200` HTML page,
-  `{content_type, body}` names its type, and a status alone (`404`, `500`) is answered empty. A
-  path not in `pages` is a `404`. Each request is also sent to the test process as
+  `{content_type, body}` names its type, a status alone (`404`, `500`) is answered empty, and
+  `:no_connection` or `:no_answer` is a request nobody answers. A path not in `pages` is a `404`. Each request is also sent to the test process as
   `{:served, path}`, so a test asserts which pages were read, and which never were.
 
       serve_site(%{
@@ -594,7 +594,10 @@ defmodule MishkaAutomation.Test.Knowledge do
         "/docs" => ~s(<h1>Docs</h1><a href="/docs/refunds">Refunds</a>)
       })
   """
-  @spec serve_site(%{String.t() => String.t() | {String.t(), String.t()} | pos_integer()}) :: :ok
+  @spec serve_site(%{
+          String.t() =>
+            String.t() | {String.t(), String.t()} | pos_integer() | :no_connection | :no_answer
+        }) :: :ok
   # The test kit: a `Req.Test` stub serves the pages the test wrote; no browser reads them.
   # sobelow_skip ["XSS.ContentType", "XSS.SendResp"]
   def serve_site(pages) do
@@ -606,6 +609,12 @@ defmodule MishkaAutomation.Test.Knowledge do
       case Map.get(pages, conn.request_path, 404) do
         status when is_integer(status) ->
           Plug.Conn.send_resp(conn, status, "")
+
+        :no_connection ->
+          Req.Test.transport_error(conn, :econnrefused)
+
+        :no_answer ->
+          Req.Test.transport_error(conn, :timeout)
 
         {type, body} ->
           conn |> Plug.Conn.put_resp_content_type(type) |> Plug.Conn.send_resp(200, body)
@@ -660,6 +669,18 @@ defmodule MishkaAutomation.Test.Knowledge do
 
     run_captures!()
     ran
+  end
+
+  @doc """
+  Runs every cleaning of a memory that was asked for, and its undoing (`MishkaAutomation.KnowledgeMemory :tidy`, on
+  `knowledge_capture`).
+  """
+  @spec tidy_memories!() :: map()
+  def tidy_memories! do
+    AshOban.Test.schedule_and_run_triggers({MishkaAutomation.KnowledgeMemory, :tidy},
+      queue: :knowledge_capture,
+      with_safety: false
+    )
   end
 
   @doc """

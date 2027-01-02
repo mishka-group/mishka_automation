@@ -116,6 +116,39 @@ defmodule MishkaAutomationWeb.KnowledgeNotePageTest do
     assert has_element?(view, "[data-testid=record-tabs-runs-count]", "1")
   end
 
+  test "what the cleaners left out stands under the text with its reason, and Keep this one brings it back",
+       ctx do
+    left_out = [
+      %{"text" => "Share", "why" => "Words of the page's frame", "by" => "frame_words", "at" => 1}
+    ]
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      note =
+        note!(ctx, title: "Mugs", text: "# Mugs\n\nA blue mug.")
+        |> Ash.Changeset.for_update(:edit, %{},
+          tenant: ctx.site.id,
+          authorize?: false,
+          context: %{left_out: left_out}
+        )
+        |> Ash.update!()
+
+      {:ok, view, _html} = open_knowledge(conn, :note, note)
+
+      assert has_element?(
+               view,
+               "[data-testid=knowledge-note-left-out] summary",
+               "1 × Words of the page's frame"
+             )
+
+      view |> element("[data-testid=knowledge-note-keep-this]") |> render_click()
+
+      assert toast?(view, "It is back in the text.")
+      assert %{version_number: 3} = reload(note)
+      assert texts(view, "[data-testid=knowledge-note-kept]") == ["# Mugs Share A blue mug."]
+      refute has_element?(view, "[data-testid=knowledge-note-keep-this]")
+    end
+  end
+
   test "What was kept shows the summary, else the note's own text", ctx do
     plain =
       note!(ctx, title: "Support hours", text: "Support answers from nine to six.", summary: nil)
