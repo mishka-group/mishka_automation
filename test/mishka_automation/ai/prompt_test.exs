@@ -81,4 +81,10 @@ defmodule MishkaAutomation.AI.PromptTest do
     assert [_before, _after] = String.split(given, "Be short.")
     assert given =~ "Refunds\n\nFrom: a note for the whole site\n\nTen days."
   end
+
+  test "a note that bears a day is told with it" do
+    note = %{title: "Refunds", text: "Ten days.", from: "a note", date: "2026-03-01"}
+    given = Prompt.given(%{notes: %{given: %{lessons: [], notes: [note]}}})
+    assert given =~ "Refunds\n\nFrom: a note\nDated: 2026-03-01\n\nTen days."
+  end
 end

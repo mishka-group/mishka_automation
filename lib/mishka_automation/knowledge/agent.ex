@@ -31,8 +31,9 @@ defmodule MishkaAutomation.Knowledge.Agent do
 
   `:read_hits` answers `mode` (`words` or `hybrid`), `said` (why it searched by words alone, or
   kept its first order; nil otherwise), `looked_in` (the hits found in each scope)
-  and `hits`, each with its `title`, `source`, `scope`, `score`, `share`, `passages` and its
-  `from_outside` (whether words of somebody outside the site are in it, `MishkaAutomation.Guard.Words`) and its
+  and `hits`, each with its `title`, `source`, `scope`, `score`, `share`, `passages`, its
+  `from_outside` (whether words of somebody outside the site are in it, `MishkaAutomation.Guard.Words`),
+  `also` (the other notes that say the same) and its
   `cite`: the note's address on the admin (`note`, nil for a linked record, whose `address` it
   names instead), its `version`, the `piece`'s place and the `passage`. `:read_answer` answers
   the same search as numbered `sources` (one passage each, best first) and `answer: nil`: its

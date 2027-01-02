@@ -217,6 +217,12 @@ defmodule MishkaAutomation.Knowledge.Source do
       doc:
         "Whose words a capturing source brings: `:ours` when the site's own people wrote or chose them."
 
+    field :clean, boolean(),
+      default: true,
+      derives: "validate(boolean)",
+      doc:
+        "Whether what a capturing source finds goes through the cleaners (`MishkaAutomation.Knowledge.Cleaner`): off for words a person wrote or picked themselves."
+
     callback :url, [record :: struct(), site_id :: String.t()], String.t() | nil,
       doc: "Where a person opens `record`, instead of the `url` option.",
       optional: true
@@ -242,9 +248,9 @@ defmodule MishkaAutomation.Knowledge.Source do
 
     callback :entries,
              [source :: struct(), context :: map()],
-             {:ok, map()} | {:error, String.t()},
+             {:ok, map()} | {:error, String.t()} | {:away, String.t()},
              doc:
-               "A source that captures by itself: what it finds on one run of the `MishkaAutomation.KnowledgeSource` row, as `context.actor` on `context.site_id`: `%{entries: [%{key:, title:, hash:, source:, input:}], complete: boolean}`, and `failed` and `refused` counts.",
+               "A source that captures by itself: what it finds on one run of the `MishkaAutomation.KnowledgeSource` row, as `context.actor` on `context.site_id`: `%{entries: [%{key:, title:, hash:, source:, input:}], complete: boolean}`, and `failed` and `refused` counts, and in `left_out` the pages not worth keeping, each `%{key:, title:, why:}` (`MishkaAutomation.Knowledge.Worth`). `{:away, sentence}` when nobody answers now: it is run again after some minutes.",
              optional: true
   end
 

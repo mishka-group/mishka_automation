@@ -368,7 +368,7 @@ defmodule MishkaAutomation.KnowledgeSource do
     attribute :last_run, :map do
       public? true
 
-      description "What the last run found: `found`, `kept`, `changed`, `unchanged`, `waiting`, `gone`, `failed`, `refused`, and `sentence` when it could not run."
+      description "What the last run found: `found`, `kept`, `changed`, `unchanged`, `waiting`, `gone`, `failed`, `refused`, and `sentence` when it could not run, with `tries` while it tries again soon."
     end
 
     attribute :archived_at, :utc_datetime_usec, public?: true

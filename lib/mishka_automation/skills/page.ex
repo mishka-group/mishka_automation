@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Skills.Page do
   `compare/3`).
 
   A skill is found by its folder's name, as an AI step names it: the site's own or a global one,
-  read as the person (one query, with its counts, and one more each for who turned it off and whom
-  it is kept for), else a plugin's. A plugin's skill has no rows:
+  read as the person (one query, with its counts, and one more each for who turned it off, whom
+  it is kept for and a category the site added), else a plugin's. A plugin's skill has no rows:
   it is one version, read only, and says which package brings it (`plugin`).
 
   The uses are those of the person's site; for a master on All sites, of every site. Each list is
@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Skills.Page do
 
   alias MishkaAutomation.Engine.Hooks
   alias MishkaAutomation.Evals.OnSkill
+  alias MishkaAutomation.Skills.Categories
   alias MishkaAutomation.Workflow.Readable
   alias MishkaAutomationWeb.Pickers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -51,6 +52,7 @@ defmodule MishkaAutomation.Skills.Page do
           title: String.t(),
           summary: String.t(),
           category: String.t(),
+          category_name: String.t(),
           source: :site | :global | :plugin,
           site_id: String.t() | nil,
           row: struct() | nil,
@@ -116,7 +118,7 @@ defmodule MishkaAutomation.Skills.Page do
 
   defp elsewhere(slug, actor) do
     case {Enum.find(Skills.plugins(), &(&1.slug == slug)), actor.site_id} do
-      {%{} = folder, _site} -> {:ok, of_plugin(folder)}
+      {%{} = folder, _site} -> {:ok, of_plugin(folder, actor)}
       {nil, nil} -> on_sites(slug)
       {nil, _site} -> :none
     end
@@ -143,7 +145,8 @@ defmodule MishkaAutomation.Skills.Page do
       slug: skill.slug,
       title: skill.title,
       summary: skill.summary,
-      category: Atom.to_string(skill.category),
+      category: skill.category,
+      category_name: Categories.title(skill.category),
       source: source,
       site_id: skill.site_id,
       row: skill,
@@ -190,12 +193,16 @@ defmodule MishkaAutomation.Skills.Page do
     %{at: skill.off_at, why: skill.off_reason, by: by}
   end
 
-  defp of_plugin(folder) do
+  defp of_plugin(folder, actor) do
+    categories = Categories.list(actor.site_id)
+    category = Categories.value(categories, folder.category)
+
     %{
       slug: folder.slug,
       title: folder.title,
       summary: folder.summary,
-      category: folder.category,
+      category: category,
+      category_name: Categories.name(categories, category),
       source: :plugin,
       site_id: nil,
       row: nil,

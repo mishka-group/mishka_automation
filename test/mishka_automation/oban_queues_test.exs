@@ -22,6 +22,7 @@ defmodule MishkaAutomation.ObanQueuesTest do
     {MishkaAutomation.KnowledgeItem, :index} => :knowledge_index,
     {MishkaAutomation.KnowledgeCapture, :run} => :knowledge_index,
     {MishkaAutomation.KnowledgeSource, :run} => :knowledge_capture,
+    {MishkaAutomation.KnowledgeMemory, :tidy} => :knowledge_capture,
     {MishkaAutomation.KnowledgeSpace, :embed} => :knowledge_embed,
     {MishkaAutomation.KnowledgeSpace, :purge} => :knowledge_embed,
     {MishkaAutomation.EvalSuite, :run} => :knowledge_eval,

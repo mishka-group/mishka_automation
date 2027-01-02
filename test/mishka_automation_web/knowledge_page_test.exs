@@ -172,6 +172,38 @@ defmodule MishkaAutomationWeb.KnowledgePageTest do
     end
   end
 
+  test "Clean what is here says what it leaves out, runs in the background and is undone", ctx do
+    other = Kit.memory!(ctx.site, name: "Old pages")
+
+    Kit.note!(other,
+      actor: ctx.site_admin,
+      title: "Mug",
+      kind: :web_page,
+      text: "# Mug\n\nSkip to content\n\nA mug holds 300 ml."
+    )
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_knowledge(conn, :knowledge, nil, mem: other.id)
+      view |> element("[data-testid=knowledge-tidy-clean]") |> render_click()
+      html = view |> render_async() |> unmarked()
+      assert html =~ "Captured here: 1 note. To be cleaned: 1."
+      assert html =~ "Left out: 1 × Words of the page&#39;s frame."
+      assert html =~ "For example &quot;Skip to content&quot; in &quot;Mug&quot;."
+
+      render_submit(view, "question_confirm", %{})
+      assert unmarked(render(view)) =~ "It runs in the background."
+      Kit.tidy_memories!()
+      render_async(view)
+      assert text(view, "[data-testid=knowledge-tidied]") == ["1 note cleaned"]
+
+      view |> element("[data-testid=knowledge-tidy-undo]") |> render_click()
+      Kit.tidy_memories!()
+      render_async(view)
+      assert text(view, "[data-testid=knowledge-tidied]") == ["1 note is as it was"]
+      refute has_element?(view, "[data-testid=knowledge-tidy-undo]")
+    end
+  end
+
   test "an address with a memory opens with its card lit and its notes alone", ctx do
     {:ok, other} =
       KnowledgeMemory

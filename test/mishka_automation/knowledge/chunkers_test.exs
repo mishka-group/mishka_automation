@@ -83,12 +83,12 @@ defmodule MishkaAutomation.Knowledge.ChunkersTest do
 
     pieces =
       cut([
-        %{type: :paragraph, text: "The plans:"},
+        %{type: :paragraph, text: sentences(2)},
         %{type: :table, header: ["Plan", "Price", "Seats"], rows: rows}
       ])
 
     [intro | tables] = pieces
-    assert intro.text == "The plans:"
+    assert intro.text == sentences(2)
     assert [_, _ | _] = tables
     assert Enum.all?(tables, &String.starts_with?(&1.text, "Plan | Price | Seats\n"))
     assert Enum.all?(tables, &(&1.tokens <= 512 and &1.overlap == 0))
@@ -119,6 +119,48 @@ defmodule MishkaAutomation.Knowledge.ChunkersTest do
 
     assert [_, _ | _] = fixed
     assert Enum.all?(fixed, &(&1.heading_path == [] and &1.tokens <= 512))
+  end
+
+  describe "a piece that says nothing alone" do
+    @since "(since 1.15.0)"
+
+    test "joins the text under its heading, in front of code and after it" do
+      code = %{type: :code, text: sentences(3), language: nil}
+      heading = %{type: :heading, level: 2, text: "chunk_every/2"}
+      long = %{type: :paragraph, text: sentences(3)}
+
+      for blocks <- [
+            [heading, %{type: :paragraph, text: @since}, code],
+            [heading, code, %{type: :paragraph, text: @since}],
+            [heading, long, code, %{type: :paragraph, text: @since}]
+          ] do
+        pieces = cut(blocks)
+        assert Enum.all?(pieces, &(&1.tokens >= @settings.least))
+        assert Enum.any?(pieces, &(&1.text =~ @since and &1.text =~ "Sentence 1"))
+        assert Enum.all?(pieces, &(&1.heading_path == ["chunk_every/2"]))
+      end
+    end
+
+    test "never goes under another heading" do
+      assert [%{heading_path: ["Enum"]}, %{heading_path: ["Enum", "Since"], text: @since}] =
+               cut([
+                 %{type: :heading, level: 1, text: "Enum"},
+                 %{type: :paragraph, text: sentences(2)},
+                 %{type: :heading, level: 2, text: "Since"},
+                 %{type: :paragraph, text: @since}
+               ])
+    end
+
+    test "stays alone where nothing stands beside it, and where a site asks for no smallest size" do
+      assert [%{text: @since}] = cut([%{type: :paragraph, text: @since}])
+
+      blocks = [
+        %{type: :paragraph, text: @since},
+        %{type: :code, text: sentences(3), language: nil}
+      ]
+
+      assert [%{text: @since}, _code] = cut(blocks, Settings.new(%{least: 0}))
+    end
   end
 
   test "settings out of range are the defaults" do
